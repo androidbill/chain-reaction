@@ -195,12 +195,12 @@ input[type=text]:focus { outline: 2px solid var(--accent); }
 .hand-card.jack-wild:not(.dead) { animation: pulse-blue 1.3s ease-in-out infinite; }
 .hand-card.jack-remove:not(.dead) { animation: pulse-red 1.3s ease-in-out infinite; }
 @keyframes pulse-blue {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(59, 127, 224, 0.6); }
-  50% { box-shadow: 0 0 0 8px rgba(59, 127, 224, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(59, 127, 224, 0.6); background-color: #f4efe4; }
+  50% { box-shadow: 0 0 0 8px rgba(59, 127, 224, 0); background-color: #3b7fe0; }
 }
 @keyframes pulse-red {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 71, 60, 0.6); }
-  50% { box-shadow: 0 0 0 8px rgba(224, 71, 60, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 71, 60, 0.6); background-color: #f4efe4; }
+  50% { box-shadow: 0 0 0 8px rgba(224, 71, 60, 0); background-color: #e0473c; }
 }
 .jack-badge {
   position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%;

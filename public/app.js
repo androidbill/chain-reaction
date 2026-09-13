@@ -999,17 +999,30 @@ function commitTeamColor(team, hex) {
   canvas.addEventListener('pointercancel', () => { wheelDragging = false; });
 }
 
+function shuffleInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
 // Turn order alternates across teams (Red, Blue, Red, Blue — not Red, Red, Blue,
 // Blue), which is how Sequence is actually played: it's what makes a removal or a
 // blocked line matter to the very next player instead of only to a teammate who
-// already had their turn. Join order only breaks ties within a team.
-function computeTurnOrder(pids, players) {
+// already had their turn. Within a team, the starting lineup is ordered by join
+// time; a Play Again round instead shuffles each team's seating (shuffleWithinTeam)
+// so who goes first within a team isn't stuck the same way for the whole session.
+function computeTurnOrder(pids, players, { shuffleWithinTeam = false } = {}) {
   const byTeam = new Map();
   const sortedByJoin = pids.slice().sort((a, b) => players[a].joinedAt - players[b].joinedAt);
   for (const pid of sortedByJoin) {
     const t = players[pid].team;
     if (!byTeam.has(t)) byTeam.set(t, []);
     byTeam.get(t).push(pid);
+  }
+  if (shuffleWithinTeam) {
+    for (const list of byTeam.values()) shuffleInPlace(list);
   }
   const teams = [...byTeam.keys()].sort((a, b) => a - b);
   const order = [];
@@ -2312,11 +2325,14 @@ async function maybeStartNextGame() {
       const data = snap.data();
       if (data.state !== 'finished') return;
       const votes = (data.game && data.game.playAgainVotes) || {};
-      const order = data.order && data.order.length ? data.order : Object.keys(data.players);
-      const allVoted = order.length > 0 && order.every((pid) => votes[pid]);
+      const prevOrder = data.order && data.order.length ? data.order : Object.keys(data.players);
+      const allVoted = prevOrder.length > 0 && prevOrder.every((pid) => votes[pid]);
       if (!allVoted) return;
+      // A fresh shuffle of the seating each round, not just re-dealing the same
+      // lineup every time everyone agrees to play again.
+      const order = computeTurnOrder(prevOrder, data.players, { shuffleWithinTeam: true });
       const patch = dealNewGamePatch(order, data.settings.teamCount);
-      tx.update(roomRef, { state: 'playing', paused: false, pausedBy: null, ...patch });
+      tx.update(roomRef, { state: 'playing', paused: false, pausedBy: null, order, ...patch });
     });
   } catch (e) {
     // A genuinely benign race (another client's transaction already moved the room to
@@ -2336,7 +2352,10 @@ $('btn-play-again').addEventListener('click', async () => {
   if (solo) {
     // No one else to vote — deal straight away.
     const teamCount = room.settings.teamCount;
-    const order = room.order && room.order.length ? room.order : Object.keys(room.players);
+    const prevOrder = room.order && room.order.length ? room.order : Object.keys(room.players);
+    // A fresh shuffle of the seating each round, same as the online path.
+    const order = computeTurnOrder(prevOrder, room.players, { shuffleWithinTeam: true });
+    room.order = order;
     room.state = 'playing';
     room.paused = false;
     room.pausedBy = null;

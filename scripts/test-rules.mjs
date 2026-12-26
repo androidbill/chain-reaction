@@ -1,182 +1,141 @@
-// Plain-Node sanity test for rules.js — no browser/DOM needed.
+// Plain-Node tests for the rules, engine and bots.
 import assert from 'node:assert/strict';
-import {
-  legalTargetsFor,
-  isDeadCard,
-  validateMove,
-  findSequences,
-  lockedIndicesFrom,
-  checkWinner,
-  ambientHighlightSet,
-  autoResolveTargets,
-} from '../public/rules.js';
-import { boardIndicesFor, CORNER_INDICES, handSizeForPlayerCount } from '../public/cards.js';
+import { boardIndicesFor, handSizeForPlayerCount, BOARD_LAYOUT } from '../public/cards.js';
+import { legalTargets, isDeadCard, newSequences, lockedSet, winnerFrom, threatCells } from '../public/rules.js';
+import { act, createGame, options, turnOrder } from '../public/engine.js';
+import { chooseAction, LEVELS } from '../public/bot.js';
+import { RIVALS } from '../public/profile.js';
 
-function emptyBoard() {
-  return new Array(100).fill(null);
+const empty = () => new Array(100).fill(null);
+const room = (players, teamCount = 2, seed = 1) => {
+  const order = turnOrder(players);
+  return { state: 'playing', paused: false, players, order, settings: { teamCount }, game: createGame(order, seed) };
+};
+const two = { a: { team: 0, joinedAt: 0 }, b: { team: 1, joinedAt: 1 } };
+
+assert.deepEqual([2, 3, 4, 6, 8, 10, 12].map(handSizeForPlayerCount), [7, 6, 6, 5, 4, 3, 3]);
+
+// targets: normal, wild, cut (never own or locked chips)
+{
+  const b = empty();
+  assert.deepEqual(legalTargets(b, '7H', 0).targets, boardIndicesFor('7H'));
+  assert.equal(legalTargets(b, 'JH', 0).targets.length, 96);
+  b[15] = 0; b[16] = 1; b[17] = 1;
+  assert.deepEqual(legalTargets(b, 'JS', 0, new Set([17])), { action: 'remove', targets: [16] });
 }
 
-// 0. Hand size follows player count (real Sequence's published table), not team
-// count — every named value matches exactly, and the in-between counts this app
-// allows but the table doesn't name fall back to the next lower one.
+// dead cards are covered non-jacks only
 {
-  const expected = { 2: 7, 3: 6, 4: 6, 5: 5, 6: 5, 7: 4, 8: 4, 9: 4, 10: 3, 11: 3, 12: 3 };
-  for (const [players, size] of Object.entries(expected)) {
-    assert.equal(handSizeForPlayerCount(Number(players)), size, `${players} players`);
+  const b = empty();
+  for (const i of boardIndicesFor('3D')) b[i] = 0;
+  assert.equal(isDeadCard(b, '3D'), true);
+  assert.equal(isDeadCard(b, 'JS'), false);
+}
+
+// lines: corners are wild, six in a row is one line, nine is two, shared space allowed once
+{
+  const b = empty();
+  for (const i of [1, 2, 3, 4]) b[i] = 0;
+  const first = newSequences(b, [], 0, 4);
+  assert.equal(first.length, 1);
+  b[5] = 0;
+  assert.equal(newSequences(b, first, 0, 5).length, 0);
+  assert.deepEqual([...lockedSet(first)].sort((x, y) => x - y), [1, 2, 3, 4]);
+
+  const nine = empty();
+  for (let c = 0; c < 9; c++) nine[50 + c] = 0;
+  assert.equal(newSequences(nine, [], 0, 54).length, 2);
+
+  const cross = empty();
+  for (const i of [1, 2, 3, 4]) cross[i] = 0;
+  const row = newSequences(cross, [], 0, 1);
+  for (const i of [11, 21, 31, 41]) cross[i] = 0;
+  const col = newSequences(cross, row, 0, 41);
+  assert.equal(col.length, 1);
+  assert.equal(winnerFrom([...row, ...col], 2), 0);
+  assert.equal(winnerFrom(row, 3), 0);
+}
+
+// threats
+{
+  const b = empty();
+  for (const i of [52, 53, 54, 55]) b[i] = 1;
+  assert.deepEqual([...threatCells(b, [], 2).keys()].sort(), [51, 56]);
+}
+
+// engine: play, draw, turn passes; input is not mutated; wrong player rejected
+{
+  const r = room(two);
+  const before = JSON.stringify(r);
+  const { cards } = options(r.game, 0, r.game.hands.a);
+  const c = cards.find((x) => x.targets.length);
+  assert.equal(act(r, 'b', { type: 'play', card: c.id, index: c.targets[0] }).ok, false);
+  assert.equal(act(r, 'a', { type: 'play', card: c.id, index: 0 }).ok, false);
+  const res = act(r, 'a', { type: 'play', card: c.id, index: c.targets[0] });
+  assert.ok(res.ok);
+  assert.equal(res.game.currentPlayerId, 'b');
+  assert.equal(res.game.hands.a.length, 7);
+  assert.equal(JSON.stringify(r), before);
+}
+
+// engine: a dead card swap keeps the turn, once
+{
+  const r = room(two);
+  const code = BOARD_LAYOUT[1];
+  r.game.hands.a = [`${code}#0`, `${code}#1`];
+  for (const i of boardIndicesFor(code)) r.game.board[i] = 1;
+  const res = act(r, 'a', { type: 'swap', card: `${code}#0` });
+  assert.ok(res.ok);
+  assert.equal(res.game.currentPlayerId, 'a');
+  assert.equal(act({ ...r, game: res.game }, 'a', { type: 'swap', card: `${code}#1` }).ok, false);
+}
+
+// engine: can't pass while a move exists; timeouts rotate
+{
+  const r = room(two);
+  assert.equal(act(r, 'a', { type: 'pass' }).ok, false);
+  assert.equal(act(r, 'a', { type: 'timeout' }).game.currentPlayerId, 'b');
+}
+
+// every table size and every bot finishes real games
+{
+  const configs = [[2, 2], [3, 3], [4, 2], [6, 3], [12, 2], [12, 3]];
+  const ais = [...Object.values(LEVELS), ...RIVALS.map((x) => x.ai)];
+  let n = 0;
+  for (const [count, teams] of configs) {
+    for (let g = 0; g < 12; g++) {
+      const players = Object.fromEntries(Array.from({ length: count }, (_, i) => [`p${i}`, { team: i % teams, joinedAt: i }]));
+      let r = room(players, teams, 1000 + n);
+      let steps = 0;
+      while (r.state === 'playing') {
+        const pid = r.game.currentPlayerId;
+        const action = chooseAction(r.game, players[pid].team, pid, ais[(n + players[pid].team) % ais.length]);
+        const res = act(r, pid, action);
+        assert.ok(res.ok, `${res.reason} ${JSON.stringify(action)}`);
+        r = { ...r, game: res.game, state: res.finished ? 'finished' : 'playing' };
+        assert.ok(++steps < 1500, 'game never ends');
+      }
+      n++;
+    }
   }
 }
 
-// 1. Normal placement: card's two board spots are legal targets when empty.
+// hard should comfortably beat easy
 {
-  const board = emptyBoard();
-  const spots = boardIndicesFor('7H');
-  const { action, targets } = legalTargetsFor(board, '7H#0');
-  assert.equal(action, 'place');
-  assert.deepEqual(targets.sort((a, b) => a - b), spots.sort((a, b) => a - b));
-  assert.equal(validateMove(board, '7H#0', spots[0]).ok, true);
-  assert.equal(validateMove(board, '7H#0', 55 === spots[0] ? 54 : 55).ok, spots.includes(55 === spots[0] ? 54 : 55));
+  let wins = 0;
+  for (let g = 0; g < 80; g++) {
+    const hardTeam = g % 2;
+    let r = room(two, 2, 5000 + g);
+    while (r.state === 'playing') {
+      const pid = r.game.currentPlayerId;
+      const team = two[pid].team;
+      const res = act(r, pid, chooseAction(r.game, team, pid, team === hardTeam ? LEVELS.hard : LEVELS.easy));
+      r = { ...r, game: res.game, state: res.finished ? 'finished' : 'playing' };
+    }
+    if (r.game.winnerTeam === hardTeam) wins++;
+  }
+  console.log(`hard beat easy ${wins}/80`);
+  assert.ok(wins >= 46);
 }
 
-// 2. Two-eyed jack (wild) can target any empty non-corner cell.
-{
-  const board = emptyBoard();
-  const { action, targets } = legalTargetsFor(board, 'JH#0');
-  assert.equal(action, 'place');
-  assert.equal(targets.length, 100 - CORNER_INDICES.length);
-  assert.ok(!targets.some((i) => CORNER_INDICES.includes(i)));
-}
-
-// 3. One-eyed jack removes an opponent chip, but not a locked one.
-{
-  const board = emptyBoard();
-  board[15] = 1; // opponent chip
-  const { action, targets } = legalTargetsFor(board, 'JS#0');
-  assert.equal(action, 'remove');
-  assert.ok(targets.includes(15));
-  const locked = new Set([15]);
-  assert.equal(validateMove(board, 'JS#0', 15, locked).ok, false);
-  assert.equal(validateMove(board, 'JS#0', 15).ok, true);
-}
-
-// 3b. One-eyed jack can never target your own team's chip, only an opponent's.
-{
-  const board = emptyBoard();
-  board[15] = 0; // own chip
-  board[16] = 1; // opponent chip
-  const { targets } = legalTargetsFor(board, 'JS#0', 0);
-  assert.equal(targets.includes(15), false);
-  assert.ok(targets.includes(16));
-  assert.equal(validateMove(board, 'JS#0', 15, new Set(), 0).ok, false);
-  assert.equal(validateMove(board, 'JS#0', 16, new Set(), 0).ok, true);
-}
-
-// 4. Dead card: both of a normal card's spots occupied => dead.
-{
-  const board = emptyBoard();
-  const spots = boardIndicesFor('3D');
-  for (const s of spots) board[s] = 0;
-  assert.equal(isDeadCard(board, '3D#0'), true);
-  board[spots[0]] = null;
-  assert.equal(isDeadCard(board, '3D#0'), false);
-}
-
-// 5. Sequence detection: horizontal line of 5 for team 0, including a corner as wild.
-{
-  const board = emptyBoard();
-  // row 0, cols 5..9 -> col 9 is a corner (index 9), wild for anyone.
-  for (const c of [5, 6, 7, 8]) board[c] = 0;
-  const seqs = findSequences(board, 2);
-  assert.ok(seqs.some((s) => s.team === 0 && s.cells.includes(9)));
-}
-
-// 6. Vertical and diagonal detection.
-{
-  const board = emptyBoard();
-  for (let r = 2; r <= 6; r++) board[r * 10 + 3] = 1; // vertical col 3, rows 2-6
-  let seqs = findSequences(board, 2);
-  assert.ok(seqs.some((s) => s.team === 1));
-
-  const board2 = emptyBoard();
-  for (let k = 0; k < 5; k++) board2[(2 + k) * 10 + (2 + k)] = 0; // diagonal
-  seqs = findSequences(board2, 2);
-  assert.ok(seqs.some((s) => s.team === 0));
-}
-
-// 7. Locked cells from completed sequences can't be removed.
-{
-  const board = emptyBoard();
-  for (const c of [1, 2, 3, 4]) board[c] = 0;
-  const seqs = findSequences(board, 2); // uses corner at 0
-  const locked = lockedIndicesFrom(seqs);
-  assert.ok([1, 2, 3, 4].every((i) => locked.has(i)));
-}
-
-// 8. Win thresholds: 2 teams need 2 sequences, 3 teams need 1.
-{
-  const board = emptyBoard();
-  for (const c of [1, 2, 3, 4]) board[c] = 0; // seq #1 for team 0 (row 0)
-  for (let r = 1; r <= 4; r++) board[r * 10 + 1] = 0; // seq #2 for team 0 (col 1, using row0 col1 + corner-free rows1-4) — ensure 5 real cells
-  board[0 * 10 + 1] = 0; // already set above (c=1), keep for clarity
-  let seqs = findSequences(board, 2);
-  assert.equal(checkWinner(seqs, 2), 0);
-
-  const board3 = emptyBoard();
-  for (const c of [1, 2, 3, 4]) board3[c] = 2; // one sequence for team 2 (of 3)
-  seqs = findSequences(board3, 3);
-  assert.equal(checkWinner(seqs, 3), 2);
-}
-
-// 9. ambientHighlightSet: whole-hand awareness highlight, excluding wilds.
-{
-  const board = emptyBoard();
-  const spots7H = boardIndicesFor('7H');
-  const spots3D = boardIndicesFor('3D');
-  const hand = ['7H#0', '3D#0', 'JH#0']; // normal, normal, two-eyed wild
-  const set = ambientHighlightSet(board, hand, new Set());
-  for (const i of spots7H) assert.ok(set.has(i));
-  for (const i of spots3D) assert.ok(set.has(i));
-  // The wild does NOT flood the board with every empty cell.
-  const wildOnlyCell = 50;
-  assert.ok(!spots7H.includes(wildOnlyCell) && !spots3D.includes(wildOnlyCell));
-  assert.equal(set.has(wildOnlyCell), false);
-
-  // One-eyed jack: excluded entirely, same as a wild — it only ever targets a cell
-  // that already has a chip on it, so highlighting it would mean lighting up
-  // already-occupied spaces instead of showing where the hand can be laid down.
-  const board2 = emptyBoard();
-  board2[15] = 1;
-  board2[16] = 1;
-  const set2 = ambientHighlightSet(board2, ['JS#0'], new Set([16]));
-  assert.equal(set2.has(15), false);
-  assert.equal(set2.has(16), false);
-}
-
-// 10. autoResolveTargets: tap-the-board-directly resolution, wild included.
-{
-  const board = emptyBoard();
-  const spots7H = boardIndicesFor('7H');
-  const hand = ['7H#0', 'JH#0']; // normal + two-eyed wild
-  const map = autoResolveTargets(board, hand, new Set());
-  for (const i of spots7H) assert.equal(map.get(i).instanceId, '7H#0');
-  const wildOnlyCell = 50;
-  assert.ok(!spots7H.includes(wildOnlyCell));
-  assert.equal(map.get(wildOnlyCell).instanceId, 'JH#0'); // wild fills in as fallback
-}
-
-// 11. Sequences may share at most one cell — a plain 6-in-a-row is one
-// sequence (plus a spare chip), not two overlapping ones.
-{
-  const board = emptyBoard();
-  for (const c of [2, 3, 4, 5, 6]) board[c] = 0; // 6 in a row, cols 2-6, row 0
-  const seqs = findSequences(board, 2).filter((s) => s.team === 0);
-  assert.equal(seqs.length, 1);
-
-  // But two lines sharing exactly one cell both count.
-  const board2 = emptyBoard();
-  for (const c of [1, 2, 3, 4]) board2[c] = 0; // row 0, cols 1-4 (+corner at 0)
-  for (let r = 1; r <= 4; r++) board2[r * 10 + 1] = 0; // col 1, rows 1-4, sharing only index 1
-  const seqs2 = findSequences(board2, 2).filter((s) => s.team === 0);
-  assert.equal(seqs2.length, 2);
-}
-
-console.log('All rules.js tests passed.');
+console.log('All tests passed.');

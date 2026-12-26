@@ -1,134 +1,119 @@
-// Chain Reaction bots.
-//
-// A bot is a pure function: given the board, a hand, the team it plays for, and the
-// set of locked cells, it returns the single move it wants to make. It never touches
-// state — the caller runs the chosen move through the same rules.js validateMove the
-// human path uses, same as HexColony's bots do, so a bot cannot cheat and an illegal
-// bot move would simply be rejected like anyone else's.
-//
-// The three difficulties are one brain with the knobs turned — how much random noise
-// gets folded into its judgement of each candidate move, from wide-open (easy) to
-// none (hard). Nothing is hidden from easy that hard can't also see; hard just holds
-// a steadier hand on the same reasoning.
+// Bots score every legal move by looking at every five-space line it touches. They
+// only see what a player would (the board and their own hand) and go through the
+// same act() as everyone else.
+import { isCorner, isTwoEyedJack, isOneEyedJack, boardIndicesFor, isJack } from './cards.js';
+import { WINDOWS_BY_CELL, sharedCount } from './rules.js';
+import { options } from './engine.js';
 
-import { legalTargetsFor, isDeadCard } from './rules.js';
-import { instanceCode, isTwoEyedJack, isOneEyedJack, isCorner, row, col, indexAt } from './cards.js';
-
+// noise: randomness in judgement. attack/defense: what it cares about. plan: whether
+// it values lines its other cards can continue. blunder: chance of a random move.
 export const LEVELS = {
-  easy: { label: 'Easy', noise: 60 },
-  medium: { label: 'Medium', noise: 18 },
-  hard: { label: 'Hard', noise: 0 },
+  easy: { noise: 80, attack: 0.9, defense: 0.45, plan: 0, blunder: 0.45 },
+  medium: { noise: 20, attack: 1, defense: 0.75, plan: 0.4, blunder: 0.18 },
+  hard: { noise: 1, attack: 1.05, defense: 1, plan: 1, blunder: 0 },
 };
 
-const BOT_NAMES = ['Ada', 'Bram', 'Cleo', 'Dex', 'Etta', 'Finch', 'Gus', 'Hazel', 'Ivo', 'Juno'];
+const BUILD = [1, 5, 22, 110, 20000];
+const BLOCK = [0, 3, 14, 140, 6000];
+const BOT_NAMES = ['Ada', 'Bram', 'Cleo', 'Dex', 'Etta', 'Finch', 'Gus', 'Hazel', 'Ivo', 'Juno', 'Kit', 'Lark'];
 
-/** A bot display name not already in use at the table. */
-export function makeBotName(usedNames) {
-  const pool = BOT_NAMES.filter((n) => !usedNames.includes(n));
-  if (pool.length) return pool[Math.floor(Math.random() * pool.length)];
-  return `Bot ${usedNames.length + 1}`;
+export function botName(used, rng = Math.random) {
+  const pool = BOT_NAMES.filter((n) => !used.includes(n));
+  return pool.length ? pool[Math.floor(rng() * pool.length)] : `Bot ${used.length + 1}`;
 }
 
-const DIRECTIONS = [[0, 1], [1, 0], [1, 1], [1, -1]];
-
-// How far a run of `team`'s own chips (corners count as anyone's) reaches outward
-// from `index` in each of the 4 axes, added up — independent of what's actually at
-// `index` right now, so this also answers "if `team` placed here, how big a run would
-// touch this cell", which is exactly what both building toward a line and judging a
-// block need. A run stops the moment it hits an opponent chip or the board edge.
-function reachFrom(board, index, team) {
-  let total = 0;
-  const r0 = row(index), c0 = col(index);
-  for (const [dr, dc] of DIRECTIONS) {
-    for (const sign of [1, -1]) {
-      for (let k = 1; k < 5; k++) {
-        const idx = indexAt(r0 + dr * k * sign, c0 + dc * k * sign);
-        if (idx === -1) break;
-        const owned = isCorner(idx) || board[idx] === team;
-        if (!owned) break;
-        total++;
-      }
+function read(board, window, team) {
+  let mine = 0;
+  let theirs = 0;
+  let their = null;
+  let mixed = false;
+  for (const i of window) {
+    if (isCorner(i)) continue;
+    const v = board[i];
+    if (v == null) continue;
+    if (v === team) mine++;
+    else {
+      if (their != null && their !== v) mixed = true;
+      their = v;
+      theirs++;
     }
   }
-  return total;
+  const corners = window.filter(isCorner).length;
+  return { mine: mine + corners, theirs: theirs + corners, raw: { mine, theirs }, their, mixed };
 }
 
-// The strongest run any OTHER team already has reaching through this empty cell —
-// i.e. how much it would cost them if they never get to play here.
-function bestOpponentReach(board, index, myTeam, teamCount) {
-  let best = 0;
-  for (let t = 0; t < teamCount; t++) {
-    if (t === myTeam) continue;
-    best = Math.max(best, reachFrom(board, index, t));
+function usable(sequences, team, window) {
+  return sequences.every((s) => s.team !== team || sharedCount(s.cells, window) <= 1);
+}
+
+function placeValue(game, index, team, cfg, handSpots) {
+  let build = 0;
+  let block = 0;
+  for (const w of WINDOWS_BY_CELL[index]) {
+    const r = read(game.board, w, team);
+    if (r.raw.theirs === 0 && usable(game.sequences, team, w)) {
+      const n = Math.min(4, r.mine);
+      let v = BUILD[n];
+      if (cfg.plan && n < 4) {
+        const follow = w.filter((i) => i !== index && handSpots.has(i)).length;
+        v *= 1 + cfg.plan * 0.35 * follow;
+      }
+      build += v;
+    }
+    if (r.raw.mine === 0 && r.raw.theirs > 0 && !r.mixed && usable(game.sequences, r.their, w)) {
+      block += BLOCK[Math.min(4, r.theirs)];
+    }
   }
-  return best;
+  return build * cfg.attack + block * cfg.defense;
 }
 
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+function removeValue(game, index, team, cfg) {
+  const owner = game.board[index];
+  let v = 0;
+  for (const w of WINDOWS_BY_CELL[index]) {
+    const r = read(game.board, w, team);
+    if (r.raw.mine === 0 && !r.mixed && usable(game.sequences, owner, w)) {
+      v += BLOCK[Math.min(4, r.theirs)] * cfg.defense;
+    } else if (r.raw.theirs === 1) {
+      v += BUILD[Math.min(3, r.mine)] * 0.5 * cfg.attack; // reopens one of our lines
+    }
+  }
+  return v;
 }
 
-/**
- * Chooses the bot's move for this turn. Returns { instanceId, targetIndex, action }
- * for a normal place/remove/wild play, { swap: instanceId } when every card in hand
- * is dead and the only legal thing to do is swap one away, or { pass: true } when the
- * hand is completely empty (the deck ran out) and there's nothing to do at all.
- */
-export function chooseBotMove(board, hand, teamCount, myTeam, locked, difficulty, rngSeed = Date.now()) {
-  // Only reachable once the shared deck has run completely dry and this hand was
-  // never topped back up — rare, but a real endgame state (found by simulating full
-  // games move-by-move, not a hypothetical): nothing to play, nothing to swap either.
-  if (hand.length === 0) return { pass: true };
+/** Returns an action for act(). */
+export function chooseAction(game, team, pid, cfg = LEVELS.medium, rng = Math.random) {
+  const hand = game.hands[pid] || [];
+  const opts = options(game, team, hand);
+  if (opts.canSwap) return { type: 'swap', card: opts.cards.find((c) => c.dead).id };
+  if (!opts.canPlay) return { type: 'pass' };
 
-  const cfg = LEVELS[difficulty] || LEVELS.medium;
-  const rng = mulberry32(rngSeed ^ 0);
+  if (rng() < cfg.blunder) {
+    const plain = opts.cards.filter((c) => !isJack(c.code) && c.targets.length);
+    if (plain.length) {
+      const c = plain[Math.floor(rng() * plain.length)];
+      return { type: 'play', card: c.id, index: c.targets[Math.floor(rng() * c.targets.length)] };
+    }
+  }
+
+  const handSpots = new Set();
+  for (const c of opts.cards) {
+    if (!isJack(c.code)) for (const i of boardIndicesFor(c.code)) if (game.board[i] == null) handSpots.add(i);
+  }
 
   let best = null;
   let bestScore = -Infinity;
-
-  for (const instanceId of hand) {
-    const code = instanceCode(instanceId);
-    const { action, targets } = legalTargetsFor(board, instanceId, myTeam);
-    const wild = isTwoEyedJack(code);
-    const removal = isOneEyedJack(code);
-
-    for (const index of targets) {
-      if (action === 'remove') {
-        if (locked.has(index)) continue;
-        const owner = board[index];
-        if (owner === myTeam) continue; // never break up its own line
-        // Removing hurts them in proportion to how built-up that spot was for them —
-        // and extra if losing this exact chip would break a line they nearly had.
-        let score = reachFrom(board, index, owner) * 6;
-        score += rng() * cfg.noise;
-        if (score > bestScore) { bestScore = score; best = { instanceId, targetIndex: index, action }; }
-        continue;
-      }
-
-      // A placement (normal card or a two-eyed wild).
-      const myReach = reachFrom(board, index, myTeam);
-      let score = myReach * 5;
-      if (myReach >= 4) score += 1000; // completes (or overcompletes) a line outright
-      const blocked = bestOpponentReach(board, index, myTeam, teamCount);
-      if (blocked >= 4) score += 900; // the cell that stops an opponent's own win
-      else score += blocked * 4; // still worth denying a team building toward one
-      if (wild) score -= 8; // save wilds for when nothing else reaches as far
+  for (const c of opts.cards) {
+    for (const index of c.targets) {
+      let score = c.action === 'remove'
+        ? removeValue(game, index, team, cfg) - 45
+        : placeValue(game, index, team, cfg, handSpots);
+      // Hold jacks back unless they're worth much more than an ordinary card.
+      if (isTwoEyedJack(c.code)) score -= 160;
+      else if (isOneEyedJack(c.code)) score -= 30;
       score += rng() * cfg.noise;
-      if (score > bestScore) { bestScore = score; best = { instanceId, targetIndex: index, action }; }
+      if (score > bestScore) { bestScore = score; best = { type: 'play', card: c.id, index }; }
     }
   }
-
-  if (best) return best;
-
-  // Nothing legal anywhere in hand — same fallback a human has: swap a dead card.
-  const dead = hand.find((id) => isDeadCard(board, id, locked, myTeam));
-  if (dead) return { swap: dead };
-  return null; // shouldn't happen with a full 100-cell board and 6-7 card hands
+  return best;
 }

@@ -1,217 +1,119 @@
-// Pure game-engine functions — no DOM, no Firebase. Unit-testable in plain Node.
+// Pure rules — no DOM, no Firebase. Unit-tested in plain Node.
 import {
-  BOARD_SIZE,
-  CORNER_INDICES,
-  boardIndicesFor,
-  instanceCode,
-  isCorner,
-  isOneEyedJack,
-  isTwoEyedJack,
-  row,
-  col,
-  indexAt,
-  sequencesNeededToWin,
+  BOARD_SIZE, BOARD_LAYOUT, isCorner, isOneEyedJack, isTwoEyedJack, isJack,
+  boardIndicesFor, indexAt, row, col, sequencesNeededToWin,
 } from './cards.js';
 
-// board: array of 100 entries, each `team` (0/1/2) or null. Corners are always
-// treated as wild and are never occupied by a chip.
+const DIRECTIONS = [[0, 1], [1, 0], [1, 1], [1, -1]];
 
-// `myTeam` matters only for a one-eyed jack: real Sequence rules never let a removal
-// touch your own team's chip, only an opponent's, so it's excluded from the target
-// list at the source rather than merely blocked at validation time — every caller
-// (highlighting, auto-resolve, the bot, move validation) gets the same honest set of
-// targets instead of each having to re-apply this exclusion itself.
-export function legalTargetsFor(board, instanceId, myTeam) {
-  const code = instanceCode(instanceId);
+/** Every possible run of five cells on the board. */
+export const WINDOWS = (() => {
+  const out = [];
+  for (let i = 0; i < BOARD_SIZE * BOARD_SIZE; i++) {
+    for (const [dr, dc] of DIRECTIONS) {
+      const cells = [];
+      for (let k = 0; k < 5; k++) {
+        const idx = indexAt(row(i) + dr * k, col(i) + dc * k);
+        if (idx === -1) break;
+        cells.push(idx);
+      }
+      if (cells.length === 5) out.push(cells);
+    }
+  }
+  return out;
+})();
+
+export const WINDOWS_BY_CELL = (() => {
+  const out = Array.from({ length: BOARD_SIZE * BOARD_SIZE }, () => []);
+  for (const w of WINDOWS) for (const i of w) out[i].push(w);
+  return out;
+})();
+
+/** Chips that belong to a completed line can never be removed. */
+export function lockedSet(sequences) {
+  const set = new Set();
+  for (const s of sequences || []) for (const i of s.cells) if (!isCorner(i)) set.add(i);
+  return set;
+}
+
+export function legalTargets(board, code, team, locked = new Set()) {
   if (isTwoEyedJack(code)) {
     const targets = [];
-    for (let i = 0; i < board.length; i++) {
-      if (!isCorner(i) && board[i] == null) targets.push(i);
-    }
+    for (let i = 0; i < board.length; i++) if (!isCorner(i) && board[i] == null) targets.push(i);
     return { action: 'place', targets };
   }
   if (isOneEyedJack(code)) {
     const targets = [];
     for (let i = 0; i < board.length; i++) {
-      if (!isCorner(i) && board[i] != null && board[i] !== myTeam) targets.push(i);
+      if (board[i] != null && board[i] !== team && !locked.has(i)) targets.push(i);
     }
     return { action: 'remove', targets };
   }
-  const spots = boardIndicesFor(code);
-  const targets = spots.filter((i) => board[i] == null);
-  return { action: 'place', targets };
+  return { action: 'place', targets: boardIndicesFor(code).filter((i) => board[i] == null) };
 }
 
-export function isDeadCard(board, instanceId, lockedIndices, myTeam) {
-  const { action, targets } = legalTargetsFor(board, instanceId, myTeam);
-  if (action === 'remove') {
-    const locked = lockedIndices || new Set();
-    return targets.filter((i) => !locked.has(i)).length === 0;
-  }
-  return targets.length === 0;
+/** A dead card is a non-jack whose two spaces are both covered. */
+export function isDeadCard(board, code) {
+  return !isJack(code) && boardIndicesFor(code).every((i) => board[i] != null);
 }
 
-// The set of board cells worth highlighting just from glancing at a hand — every
-// normal card's exact (empty) spot. Jacks are deliberately excluded entirely: a
-// two-eyed (wild) can go on literally any empty cell, and a one-eyed (removal)
-// always targets a cell that already has a chip on it — highlighting either would
-// mean lighting up already-occupied spaces or flooding the whole board, instead of
-// just showing where the player's hand can actually be laid down. Both jacks are
-// still usable by tapping their target directly (see autoResolveTargets below).
-export function ambientHighlightSet(board, hand, lockedIndices) {
-  const set = new Set();
-  for (const instanceId of hand) {
-    const code = instanceCode(instanceId);
-    if (isTwoEyedJack(code) || isOneEyedJack(code)) continue;
-    const { targets } = legalTargetsFor(board, instanceId);
-    for (const t of targets) set.add(t);
-  }
-  return set;
-}
-
-// Resolves an entire hand into a single index -> {instanceId, action} map,
-// so the board can be tapped directly with no card-selection step. Priority
-// when more than one card could reach the same cell: an exact matching
-// card first (cheapest to spend), then a one-eyed jack removal, then a
-// two-eyed wild last (most valuable, held in reserve) — this is also what
-// makes a wild usable even though it's excluded from ambientHighlightSet.
-export function autoResolveTargets(board, hand, lockedIndices, myTeam) {
-  const locked = lockedIndices || new Set();
-  const normals = [];
-  const oneEyed = [];
-  const twoEyed = [];
-  for (const instanceId of hand) {
-    const code = instanceCode(instanceId);
-    if (isTwoEyedJack(code)) twoEyed.push(instanceId);
-    else if (isOneEyedJack(code)) oneEyed.push(instanceId);
-    else normals.push(instanceId);
-  }
-  const map = new Map();
-  for (const instanceId of normals) {
-    const { targets } = legalTargetsFor(board, instanceId, myTeam);
-    for (const t of targets) if (!map.has(t)) map.set(t, { instanceId, action: 'place' });
-  }
-  for (const instanceId of oneEyed) {
-    const { targets } = legalTargetsFor(board, instanceId, myTeam);
-    for (const t of targets) {
-      if (locked.has(t) || map.has(t)) continue;
-      map.set(t, { instanceId, action: 'remove' });
-    }
-  }
-  for (const instanceId of twoEyed) {
-    const { targets } = legalTargetsFor(board, instanceId, myTeam);
-    for (const t of targets) if (!map.has(t)) map.set(t, { instanceId, action: 'place' });
-  }
-  return map;
-}
-
-export function validateMove(board, instanceId, targetIndex, lockedIndices, myTeam) {
-  const { action, targets } = legalTargetsFor(board, instanceId, myTeam);
-  if (!targets.includes(targetIndex)) {
-    return { ok: false, reason: 'not-a-legal-target' };
-  }
-  if (action === 'remove' && lockedIndices && lockedIndices.has(targetIndex)) {
-    return { ok: false, reason: 'chip-is-locked-in-sequence' };
-  }
-  return { ok: true, action };
-}
-
-const DIRECTIONS = [
-  [0, 1], // horizontal
-  [1, 0], // vertical
-  [1, 1], // diagonal down-right
-  [1, -1], // diagonal down-left
-];
-
-function cellOwnedBy(board, index, team) {
-  return isCorner(index) || board[index] === team;
-}
-
-function sharedCellCount(a, b) {
+export function sharedCount(a, b) {
   let n = 0;
   for (const x of a) if (b.includes(x)) n++;
   return n;
 }
 
-// Returns an array of { team, cells:[5 indices] } for every DISTINCT run of
-// 5 a team has completed. Per the real rules, a chip may be shared by at
-// most one other sequence — so two candidate runs of 5 count as separate
-// sequences only if they overlap by at most one cell (e.g. a plain 6-in-a-
-// row is one sequence plus one spare chip, not two sequences). Candidates
-// are scanned in a fixed board order so every client resolves the same
-// board state to the same confirmed set, which multiplayer consistency
-// depends on since there's no stored history of formation order.
-export function findSequences(board, teamCount) {
-  const candidates = [];
-  const seen = new Set();
-  for (let team = 0; team < teamCount; team++) {
-    for (const [dr, dc] of DIRECTIONS) {
-      for (let i = 0; i < board.length; i++) {
-        const r0 = row(i);
-        const c0 = col(i);
-        const cells = [];
-        let ok = true;
-        for (let k = 0; k < 5; k++) {
-          const idx = indexAt(r0 + dr * k, c0 + dc * k);
-          if (idx === -1 || !cellOwnedBy(board, idx, team)) {
-            ok = false;
-            break;
-          }
-          cells.push(idx);
-        }
-        if (!ok) continue;
-        // require at least one real (non-corner) chip so an all-corner "line" never counts
-        if (!cells.some((c) => !isCorner(c))) continue;
-        const key = team + ':' + cells.slice().sort((a, b) => a - b).join(',');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        candidates.push({ team, cells });
-      }
+/**
+ * Lines newly completed by `team` putting a chip on `index`. Lines already on the
+ * books are never re-derived, so a completed line (and its locked chips) is
+ * permanent. A new line may reuse at most one space from each of the team's others.
+ */
+export function newSequences(board, existing, team, index) {
+  const mine = (existing || []).filter((s) => s.team === team).map((s) => s.cells);
+  const candidates = WINDOWS_BY_CELL[index].filter((w) =>
+    w.every((i) => isCorner(i) || board[i] === team) && mine.every((m) => sharedCount(m, w) <= 1));
+  // A single chip can finish two lines at once (nine in a row). Try each
+  // candidate as the first pick and keep the largest compatible set.
+  let best = [];
+  for (let start = 0; start < candidates.length; start++) {
+    const chosen = [candidates[start]];
+    for (const c of candidates) {
+      if (chosen.every((x) => sharedCount(x, c) <= 1)) chosen.push(c);
     }
+    if (chosen.length > best.length) best = chosen;
   }
-
-  const confirmed = [];
-  for (let team = 0; team < teamCount; team++) {
-    const chosenForTeam = [];
-    for (const cand of candidates) {
-      if (cand.team !== team) continue;
-      const overlapsTooMuch = chosenForTeam.some((c) => sharedCellCount(c.cells, cand.cells) > 1);
-      if (!overlapsTooMuch) chosenForTeam.push(cand);
-    }
-    confirmed.push(...chosenForTeam);
-  }
-  return confirmed;
+  return best.map((cells) => ({ team, cells: cells.slice() }));
 }
 
-// A chip is "locked" (immune to one-eyed-jack removal) once it's part of a
-// confirmed sequence.
-export function lockedIndicesFrom(sequences) {
-  const set = new Set();
-  for (const seq of sequences) {
-    for (const idx of seq.cells) {
-      if (!isCorner(idx)) set.add(idx);
-    }
-  }
-  return set;
-}
-
-export function countSequencesByTeam(sequences, teamCount) {
+export function lineCounts(sequences, teamCount) {
   const counts = new Array(teamCount).fill(0);
-  for (const seq of sequences) counts[seq.team]++;
+  for (const s of sequences || []) counts[s.team]++;
   return counts;
 }
 
-export function checkWinner(sequences, teamCount) {
-  const counts = countSequencesByTeam(sequences, teamCount);
+export function winnerFrom(sequences, teamCount) {
   const need = sequencesNeededToWin(teamCount);
+  const i = lineCounts(sequences, teamCount).findIndex((c) => c >= need);
+  return i === -1 ? null : i;
+}
+
+/** Cells where some team needs exactly one more chip to finish a line. */
+export function threatCells(board, sequences, teamCount) {
+  const out = new Map();
   for (let team = 0; team < teamCount; team++) {
-    if (counts[team] >= need) return team;
+    const mine = (sequences || []).filter((s) => s.team === team).map((s) => s.cells);
+    for (const w of WINDOWS) {
+      let have = 0;
+      let gap = -1;
+      let gaps = 0;
+      for (const i of w) {
+        if (isCorner(i) || board[i] === team) have++;
+        else if (board[i] == null) { gap = i; gaps++; }
+      }
+      if (have === 4 && gaps === 1 && mine.every((m) => sharedCount(m, w) <= 1)) out.set(gap, team);
+    }
   }
-  return null;
+  return out;
 }
 
-export function nextTurnIndex(turnIndex, playerCount) {
-  return (turnIndex + 1) % playerCount;
-}
-
-export { BOARD_SIZE, CORNER_INDICES };
+export { BOARD_LAYOUT, sequencesNeededToWin };

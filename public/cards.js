@@ -34,7 +34,7 @@ export function isCorner(index) {
 
 // Deterministic seeded shuffle so the board layout is fixed across every game,
 // like the real printed board — just our own arrangement.
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let a = seed >>> 0;
   return function () {
     a |= 0;
@@ -45,7 +45,7 @@ function mulberry32(seed) {
   };
 }
 
-function seededShuffle(arr, seed) {
+export function seededShuffle(arr, seed) {
   const rng = mulberry32(seed);
   const out = arr.slice();
   for (let i = out.length - 1; i > 0; i--) {

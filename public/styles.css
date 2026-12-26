@@ -268,8 +268,8 @@ tbody tr { border-top: 1px solid var(--line); }
 .howto-art { height: 130px; display: grid; place-items: center; }
 .demo-cards { display: flex; gap: 14px; }
 .demo-cards svg { width: 86px; height: 120px; }
-.demo-line { display: flex; gap: 8px; padding: 9px; border-radius: 40px; background: linear-gradient(90deg, #ff5a4e, #ffb07a, #ff5a4e); box-shadow: 0 0 26px #ff5a4e; }
-.demo-line i { width: 36px; height: 36px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffc1ba, #e0382c); border: 3px dashed #fff; animation: pop 1.6s infinite; }
+.demo-line { display: flex; gap: 8px; padding: 9px; border-radius: 40px; background: linear-gradient(90deg, #ff2e93, #ff9fd0, #ff2e93); box-shadow: 0 0 26px #ff2e93; }
+.demo-line i { width: 36px; height: 36px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffc4e0, #e01a7a); border: 3px dashed #fff; animation: pop 1.6s infinite; }
 .demo-line i:nth-child(2) { animation-delay: .12s; }
 .demo-line i:nth-child(3) { animation-delay: .24s; }
 .demo-line i:nth-child(4) { animation-delay: .36s; }

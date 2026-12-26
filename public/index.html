@@ -10,6 +10,8 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/favicon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chain Reaction">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,6 +41,11 @@
 <div id="banner" aria-live="assertive"></div>
 <div id="toast" role="status"></div>
 <div id="update" hidden><span>A new version is ready.</span><button class="btn small" data-act="refresh">Update</button></div>
+<aside id="install" hidden aria-label="Install the app">
+  <img src="icons/icon-192.png" alt="" width="52" height="52">
+  <div><b>Install Chain Reaction</b><small id="install-text">Full screen, one tap from your home screen, plays offline.</small></div>
+  <div class="install-actions"><button class="btn small gold" data-act="install">Install</button><button class="btn small ghost" data-act="install-later">Not now</button></div>
+</aside>
 
 <script type="module" src="app.js"></script>
 </body>

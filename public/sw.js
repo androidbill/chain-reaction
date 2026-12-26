@@ -15,6 +15,7 @@ const CORE = [
   'fx.js',
   'net.js',
   'profile.js',
+  'pwa.js',
   'rules.js',
   'version.js',
   'styles.css',
@@ -52,12 +53,17 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // Version checks must reach the server, and fail honestly when offline.
+  if (url.searchParams.has('nocache')) return;
   event.respondWith(
     fetch(req, { cache: 'no-cache' })
       .then((res) => {
-        const copy = res.clone();
-        event.waitUntil(caches.open(CACHE).then((cache) => cache.put(req, copy)));
+        if (res.ok) {
+          const copy = res.clone();
+          event.waitUntil(caches.open(CACHE).then((cache) => cache.put(req, copy)));
+        }
         return res;
       })
       .catch(() =>

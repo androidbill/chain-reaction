@@ -1,4 +1,5 @@
 import { APP_VERSION } from './version.js';
+import { initPwa, refreshApp, applyWhenSafe, canOfferInstall, promptInstall, offerInstall, snoozeInstall } from './pwa.js';
 import { instanceCode, isJack, isTwoEyedJack, isOneEyedJack, sequencesNeededToWin, mulberry32 } from './cards.js';
 import { lineCounts, threatCells } from './rules.js';
 import { act, createGame, options, turnOrder } from './engine.js';
@@ -97,6 +98,7 @@ function closeModal() {
   const was = ui.modal;
   ui.modal = null;
   $('#modal').hidden = true;
+  applyWhenSafe();
   if (match && (was === 'menu' || was === 'settings' || was === 'howto')) { clock.key = null; pump(); }
 }
 
@@ -113,6 +115,8 @@ function show(name) {
     $('#view').innerHTML = SCREENS[name]();
     $('#view').scrollTop = 0;
   }
+  offerInstall(name === 'home');
+  applyWhenSafe();
 }
 const rerender = () => { if (screen !== 'game') $('#view').innerHTML = SCREENS[screen](); };
 
@@ -161,6 +165,8 @@ const SCREENS = {
         <button data-act="howto">How to play</button>
         <button data-act="settings">Settings</button>
         <button data-act="share">Share</button>
+        ${canOfferInstall() ? '<button data-act="install">Install app</button>' : ''}
+        <button data-act="refresh">Refresh</button>
       </div>
       <p class="version">v${APP_VERSION} · Created by Bill Parsons</p>
     </div>`;
@@ -284,7 +290,7 @@ function settingsModal() {
   openModal('settings', `<h3>Settings</h3>
     ${toggle('sound', 'Sound effects')}${toggle('music', 'Ambient music')}${toggle('haptics', 'Vibration')}
     ${toggle('alerts', 'Line warnings')}${toggle('calm', 'Reduced motion')}
-    <button class="btn wide ghost" data-act="refresh">Check for updates</button>
+    <button class="btn wide ghost" data-act="refresh">Refresh app</button>
     <button class="btn gold wide" data-act="close">Done</button>`);
 }
 
@@ -869,6 +875,7 @@ function gameMenu() {
     ${online ? '<button class="btn wide" data-act="share">Invite link</button>' : ''}
     <button class="btn wide" data-act="howto">How to play</button>
     <button class="btn wide" data-act="settings">Settings</button>
+    <button class="btn wide" data-act="refresh">Refresh app</button>
     <button class="btn wide ghost" data-act="leave">${online ? 'Leave game' : 'Quit to menu'}</button>`);
 }
 
@@ -882,16 +889,6 @@ async function share() {
   } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Invite copied'); }
   catch { toast(code ? `Room code: ${code}` : url); }
-}
-
-async function refresh() {
-  toast('Updating…');
-  try {
-    if (window.caches) await Promise.all((await caches.keys()).map((k) => caches.delete(k)));
-    const regs = await navigator.serviceWorker?.getRegistrations();
-    await Promise.all((regs || []).map((r) => r.unregister()));
-  } catch { /* reload anyway */ }
-  location.reload();
 }
 
 // ---------------- actions ----------------
@@ -916,7 +913,9 @@ const ACTIONS = {
   'howto-page': (el) => howto(Number(el.dataset.page)),
   settings: () => settingsModal(),
   share,
-  refresh,
+  refresh: () => refreshApp(),
+  install: () => promptInstall(),
+  'install-later': snoozeInstall,
   toggle(el) {
     profile.settings[el.dataset.key] = !profile.settings[el.dataset.key];
     saveProfile(profile);
@@ -1043,19 +1042,7 @@ document.addEventListener('keydown', (e) => {
   if (screen === 'game' && !ui.modal && /^[1-7]$/.test(e.key)) $('#hand').children[Number(e.key) - 1]?.click();
 });
 
-// ---------------- updates and boot ----------------
-async function checkForUpdate() {
-  try {
-    const text = await (await fetch(`version.js?nocache=${Date.now()}`, { cache: 'no-store' })).text();
-    const found = text.match(/APP_VERSION\s*=\s*'([^']+)'/);
-    if (found && found[1] !== APP_VERSION) $('#update').hidden = false;
-  } catch { /* offline */ }
-}
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register(`sw.js?v=${APP_VERSION}`).catch(() => {}));
-}
-
+// ---------------- boot ----------------
 applyLook();
 localStorage.removeItem('cr_solo'); // saves from the previous version can't be resumed
 localStorage.removeItem('cr_room');
@@ -1069,4 +1056,15 @@ if (!profile.seenHowTo) {
   profile.seenHowTo = true;
   saveProfile(profile);
 }
-checkForUpdate();
+initPwa({
+  // Never reload under someone's thumbs: a match in play waits until they leave it.
+  canReload: () => screen !== 'game' && !ui.modal,
+  beforeReload: () => { if (screen === 'game' && match) sessionStorage.setItem('cr_resume', '1'); },
+  onInstallChange: () => { if (screen === 'home') rerender(); },
+  toast,
+});
+// A manual refresh during a match drops you straight back into it.
+if (sessionStorage.getItem('cr_resume')) {
+  sessionStorage.removeItem('cr_resume');
+  if (saved?.kind === 'local') ACTIONS.resume();
+}

@@ -1,7 +1,7 @@
 // Plain-Node tests for the rules, engine and bots.
 import assert from 'node:assert/strict';
-import { boardIndicesFor, handSizeForPlayerCount, BOARD_LAYOUT } from '../public/cards.js';
-import { legalTargets, isDeadCard, newSequences, lockedSet, winnerFrom, threatCells } from '../public/rules.js';
+import { boardIndicesFor, handSizeForPlayerCount, BOARD_LAYOUT, mulberry32 } from '../public/cards.js';
+import { legalTargets, isDeadCard, newSequences, lockedSet, winnerFrom, threatCells, blast, linesToWin } from '../public/rules.js';
 import { act, createGame, options, turnOrder } from '../public/engine.js';
 import { chooseAction, LEVELS } from '../public/bot.js';
 import { RIVALS } from '../public/profile.js';
@@ -123,19 +123,58 @@ assert.deepEqual([2, 3, 4, 6, 8, 10, 12].map(handSizeForPlayerCount), [7, 6, 6, 
 // hard should comfortably beat easy
 {
   let wins = 0;
+  const rng = mulberry32(42); // seeded, so the result doesn't vary run to run
   for (let g = 0; g < 80; g++) {
     const hardTeam = g % 2;
     let r = room(two, 2, 5000 + g);
     while (r.state === 'playing') {
       const pid = r.game.currentPlayerId;
       const team = two[pid].team;
-      const res = act(r, pid, chooseAction(r.game, team, pid, team === hardTeam ? LEVELS.hard : LEVELS.easy));
+      const res = act(r, pid, chooseAction(r.game, team, pid, team === hardTeam ? LEVELS.hard : LEVELS.easy, rng));
       r = { ...r, game: res.game, state: res.finished ? 'finished' : 'playing' };
     }
     if (r.game.winnerTeam === hardTeam) wins++;
   }
   console.log(`hard beat easy ${wins}/80`);
   assert.ok(wins >= 46);
+}
+
+// blast mode: opponents destroyed, own chips shoved, a shove can chain
+{
+  const b = empty();
+  for (const i of [52, 53, 54, 55, 56]) b[i] = 0;
+  b[43] = 1; // opponent touching the line
+  b[44] = 0; // ours, shoved up to 34, finishing row 3
+  for (const i of [30, 31, 32, 33]) b[i] = 0;
+  const seqs = newSequences(b, [], 0, 52);
+  const made = seqs.slice();
+  const waves = blast(b, seqs, made, 0);
+  assert.equal(b[43], null);
+  assert.equal(b[34], 0);
+  assert.equal(seqs.length, 2);
+  assert.equal(waves[0].lines, 1);
+}
+{
+  assert.equal(linesToWin({ teamCount: 2 }), 2);
+  assert.equal(linesToWin({ teamCount: 2, rules: 'blast' }), 3);
+  let chains = 0; let hits = 0; let moves = 0;
+  for (let g = 0; g < 120; g++) {
+    let r = room(two, 2, 9000 + g);
+    r.settings.rules = 'blast';
+    let steps = 0;
+    while (r.state === 'playing') {
+      const pid = r.game.currentPlayerId;
+      const res = act(r, pid, chooseAction(r.game, two[pid].team, pid, LEVELS.medium));
+      assert.ok(res.ok, res.reason);
+      const w = res.game.lastMove.waves || [];
+      chains += w.filter((x) => x.lines).length;
+      hits += w.reduce((n, x) => n + x.removed.length, 0);
+      r = { ...r, game: res.game, state: res.finished ? 'finished' : 'playing' };
+      assert.ok(++steps < 2000, 'blast game never ends');
+    }
+    moves += r.game.moveNo;
+  }
+  console.log(`blast: ${Math.round(moves / 120)} moves a game, ${(hits / 120).toFixed(1)} chips blasted, ${chains}/120 chain reactions`);
 }
 
 console.log('All tests passed.');

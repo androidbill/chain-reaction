@@ -5,7 +5,7 @@ import {
   isTwoEyedJack, isOneEyedJack,
 } from './cards.js';
 import {
-  legalTargets, isDeadCard, lockedSet, newSequences, winnerFrom,
+  legalTargets, isDeadCard, lockedSet, newSequences, winnerFrom, linesToWin, blast, threatCells,
 } from './rules.js';
 
 /** Alternate teams around the table. */
@@ -89,7 +89,7 @@ function endTurn(game, order) {
 
 function bump(game, pid, key, by = 1) {
   const s = game.stats[pid] || { cards: 0, wilds: 0, cuts: 0, lines: 0 };
-  game.stats = { ...game.stats, [pid]: { ...s, [key]: s[key] + by } };
+  game.stats = { ...game.stats, [pid]: { ...s, [key]: (s[key] || 0) + by } };
 }
 
 /**
@@ -117,6 +117,10 @@ export function act(room, pid, action) {
     move.action = kind;
     move.index = index;
     move.removed = kind === 'remove' ? game.board[index] : null;
+    // Taking the space an opponent needed counts as a block.
+    const threat = kind === 'place' ? threatCells(game.board, game.sequences, teamCount).get(index) : undefined;
+    move.blocked = threat !== undefined && threat !== team;
+    if (move.blocked) bump(game, pid, 'blocks');
     game.board[index] = kind === 'place' ? team : null;
     hand.splice(hand.indexOf(action.card), 1);
     game.discard.push(action.card);
@@ -126,12 +130,19 @@ export function act(room, pid, action) {
     if (isOneEyedJack(code)) bump(game, pid, 'cuts');
     const made = kind === 'place' ? newSequences(game.board, game.sequences, team, index) : [];
     move.lines = made.length;
+    move.waves = [];
     if (made.length) {
-      game.sequences = game.sequences.concat(made.map((s) => ({ ...s, by: pid })));
-      bump(game, pid, 'lines', made.length);
+      const before = game.sequences.length;
+      game.sequences = game.sequences.concat(made);
+      if (room.settings.rules === 'blast') move.waves = blast(game.board, game.sequences, made, team);
+      for (let i = before; i < game.sequences.length; i++) game.sequences[i] = { ...game.sequences[i], by: pid };
+      move.total = game.sequences.length - before;
+      bump(game, pid, 'lines', move.total);
+      const hit = move.waves.reduce((n, w) => n + w.removed.length, 0);
+      if (hit) bump(game, pid, 'blasted', hit);
     }
     game.passes = 0;
-    game.winnerTeam = winnerFrom(game.sequences, teamCount);
+    game.winnerTeam = winnerFrom(game.sequences, teamCount, linesToWin(room.settings));
     if (game.winnerTeam == null) endTurn(game, room.order);
   } else if (action.type === 'swap') {
     if (game.swapped) return { ok: false, reason: 'already-swapped' };

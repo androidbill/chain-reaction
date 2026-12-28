@@ -16,6 +16,8 @@ const CORE = [
   'net.js',
   'profile.js',
   'pwa.js',
+  'puzzles.js',
+  'drama.js',
   'rules.js',
   'version.js',
   'styles.css',

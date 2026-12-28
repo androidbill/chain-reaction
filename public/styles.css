@@ -307,4 +307,39 @@ tbody tr { border-top: 1px solid var(--line); }
 .home-links { flex-wrap: wrap; }
 body:has(#install:not([hidden])) #view { padding-bottom: calc(112px + var(--safe-b)); }
 
+.quest { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.quest span { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.quest .xp { height: 5px; }
+.quest b { min-width: 30px; text-align: right; }
+.quest em { font-style: normal; font-size: 11px; font-weight: 800; color: var(--accent); }
+.quest.done span { color: var(--dim); text-decoration: line-through; }
+.quest.done b { color: #2fd08a; }
+.tile.fresh { border-color: var(--accent); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.daily-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.daily-head > b { font: 900 30px var(--display); color: var(--accent); }
+.daily-head > small { order: 3; flex-basis: 100%; }
+.flame { font: 900 24px var(--display); display: flex; flex-direction: column; align-items: center; }
+.calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; }
+.calendar b { font-size: 11px; color: var(--dim); }
+.calendar i:not(:empty) { font-style: normal; font-size: 12px; padding: 8px 0; border-radius: 9px; background: rgba(0,0,0,.3); }
+.calendar i.won { background: linear-gradient(180deg, var(--cta1), var(--cta2)); color: var(--cta-ink); font-weight: 800; }
+.calendar i.lost { background: rgba(33,150,255,.4); }
+.calendar i.today { outline: 2px solid var(--trim); }
+.puzzle-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.puzzle-grid button { aspect-ratio: 1; border-radius: 14px; font: 800 17px var(--display); background: rgba(0,0,0,.3); border: 1px solid var(--line); }
+.puzzle-grid button.solved { color: #ffd45c; background: rgba(255,212,92,.14); }
+.puzzle-grid button.next { border-color: var(--accent); box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 55%, transparent); }
+.puzzle-grid button:disabled { opacity: .3; }
+.puzzle-result { min-height: 100%; justify-content: center; }
+.rivalry { font: 800 18px var(--display); }
+.rivalry b { color: var(--accent); }
+.bubble { position: fixed; z-index: 65; max-width: 180px; padding: 8px 13px; border-radius: 6px 16px 16px 16px; background: #fff; color: #17122e; font-weight: 600; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: slam .35s cubic-bezier(.2,1.5,.4,1); pointer-events: none; }
+.bubble.big { font-size: 30px; padding: 6px 14px; }
+#emotes { display: flex; justify-content: center; gap: 6px; padding-top: 2px; }
+#emotes button { font-size: 21px; padding: 3px 7px; border-radius: 10px; }
+#emotes button:active { transform: scale(1.35); }
+body.tense #board-wrap::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 18px; box-shadow: inset 0 0 40px 6px rgba(255,46,147,.55); animation: beat 1.3s ease-in-out infinite; }
+@keyframes beat { 0%, 45%, 100% { opacity: .15; } 12%, 30% { opacity: 1; } }
+
 body.calm *, body.calm *::before { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }

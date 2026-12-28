@@ -5,7 +5,7 @@ import { act, createGame, turnOrder } from './engine.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const MAX_PLAYERS = 12;
-export const PROTOCOL = 2;
+export const PROTOCOL = 3; // 3: blast rules
 
 let fs = null;
 let db = null;
@@ -45,7 +45,7 @@ export async function createRoom(player, teamCount, colors) {
       hostId: player.id,
       state: 'lobby',
       paused: false,
-      settings: { teamCount, teamColors: colors.slice(0, teamCount), turnSeconds: 45 },
+      settings: { teamCount, rules: 'classic', teamColors: colors.slice(0, teamCount), turnSeconds: 45 },
       players: { [player.id]: { name: player.name, team: 0, joinedAt: Date.now() } },
       order: [],
       game: null,

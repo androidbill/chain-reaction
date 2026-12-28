@@ -33,7 +33,9 @@ export class BoardView {
     this.lastIndex = null;
     this.calm = false;
     this.particles = new Particles();
-    this.drops = new Map(); // index -> start time
+    this.drops = new Map(); // index -> { at, ms }
+    this.slides = new Map(); // index -> { from, at }
+    this.zoom = null;
     this.ghosts = []; // removed chips shattering
     this.chains = new Map(); // sequence key -> start time
     this.shake = 0;
@@ -198,6 +200,8 @@ export class BoardView {
 
   reset() {
     this.drops.clear();
+    this.slides.clear();
+    this.zoom = null;
     this.chains.clear();
     this.ghosts = [];
     this.particles.list = [];
@@ -207,12 +211,27 @@ export class BoardView {
     this.introAt = this.calm ? 0 : performance.now();
   }
 
-  drop(index, team) {
+  /** Blast wave: a ring from each new line's middle. */
+  shockwave(sequence) {
+    if (this.calm) return;
+    const [x, y] = this.center(sequence.cells[2]);
+    this.ghosts.push({ kind: 'wave', x, y, color: this.colors[sequence.team], at: performance.now() });
+    this.shake = Math.max(this.shake, 16);
+  }
+
+  shove(from, to, team) {
+    this.board[from] = null;
+    this.board[to] = team;
+    if (!this.calm) this.slides.set(to, { from: this.center(from), at: performance.now() });
+  }
+
+  drop(index, team, slow = 1) {
     this.board[index] = team;
     this.lastIndex = index;
     if (this.calm) return;
     const now = performance.now();
-    this.drops.set(index, now);
+    this.drops.set(index, { at: now, ms: DROP_MS * slow });
+    if (slow > 1) this.zoom = { index, at: now, ms: DROP_MS * slow + 500 };
     setTimeout(() => {
       const [x, y] = this.center(index);
       this.particles.burst(x, y, this.colors[team], { count: 26, speed: 150, size: 3.2 });
@@ -220,7 +239,7 @@ export class BoardView {
       this.ghosts.push({ kind: 'ring', x, y, color: this.colors[team], at: performance.now() });
       this.shake = Math.max(this.shake, 4);
       this.onImpact();
-    }, DROP_MS * 0.38);
+    }, DROP_MS * slow * 0.38);
   }
 
   remove(index, team) {
@@ -291,6 +310,17 @@ export class BoardView {
       ctx.scale(s, s);
       ctx.translate(-this.w / 2, -this.h / 2);
     }
+    if (this.zoom) {
+      const k = (now - this.zoom.at) / this.zoom.ms;
+      if (k >= 1) this.zoom = null;
+      else {
+        const s = 1 + 0.35 * Math.sin(Math.PI * k);
+        const [zx, zy] = this.center(this.zoom.index);
+        ctx.translate(zx, zy);
+        ctx.scale(s, s);
+        ctx.translate(-zx, -zy);
+      }
+    }
     ctx.drawImage(this.static, 0, 0, this.w, this.h);
 
     const pulse = this.calm ? 0.8 : 0.5 + 0.5 * Math.sin(now / 260);
@@ -343,9 +373,17 @@ export class BoardView {
       const size = sprite.width / dpr;
       let [x, y] = this.center(i);
       let scale = 1;
-      const at = this.drops.get(i);
-      if (at != null) {
-        const k = clamp01((now - at) / DROP_MS);
+      const slide = this.slides.get(i);
+      if (slide) {
+        const k = clamp01((now - slide.at) / 420);
+        const e = 1 - (1 - k) ** 3;
+        x = slide.from[0] + (x - slide.from[0]) * e;
+        y = slide.from[1] + (y - slide.from[1]) * e;
+        if (k >= 1) this.slides.delete(i);
+      }
+      const falling = this.drops.get(i);
+      if (falling) {
+        const k = clamp01((now - falling.at) / falling.ms);
         y -= (1 - easeOutBounce(k)) * ch * 2.2;
         scale = 1 + (1 - k) * 0.55;
         if (k >= 1) this.drops.delete(i);
@@ -379,9 +417,16 @@ export class BoardView {
     }
 
     this.ghosts = this.ghosts.filter((gh) => {
-      const k = (now - gh.at) / (gh.kind === 'ring' ? 450 : REMOVE_MS);
+      const k = (now - gh.at) / (gh.kind === 'ring' ? 450 : gh.kind === 'wave' ? 650 : REMOVE_MS);
       if (k >= 1) return false;
-      if (gh.kind === 'ring') {
+      if (gh.kind === 'wave') {
+        ctx.strokeStyle = gh.color;
+        ctx.globalAlpha = 1 - k;
+        ctx.lineWidth = cw * 0.7 * (1 - k) + 2;
+        ctx.beginPath();
+        ctx.arc(gh.x, gh.y, cw * (1 + k * 6), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (gh.kind === 'ring') {
         ctx.strokeStyle = gh.color;
         ctx.globalAlpha = 1 - k;
         ctx.lineWidth = 4 * (1 - k) + 1;

@@ -1,7 +1,9 @@
 import { APP_VERSION } from './version.js';
 import { initPwa, refreshApp, applyWhenSafe, canOfferInstall, promptInstall, offerInstall, snoozeInstall } from './pwa.js';
-import { instanceCode, isJack, isTwoEyedJack, isOneEyedJack, sequencesNeededToWin, mulberry32 } from './cards.js';
-import { lineCounts, threatCells } from './rules.js';
+import { instanceCode, isJack, isTwoEyedJack, isOneEyedJack, mulberry32, isCorner } from './cards.js';
+import { lineCounts, threatCells, linesToWin } from './rules.js';
+import { PUZZLE_COUNT, puzzleKind, makePuzzle, puzzleRoom } from './puzzles.js';
+import { quip, EMOTES } from './drama.js';
 import { act, createGame, options, turnOrder } from './engine.js';
 import { chooseAction, botName, LEVELS } from './bot.js';
 import { BoardView } from './board-view.js';
@@ -10,6 +12,7 @@ import { Sky } from './fx.js';
 import { sfx, setAudio, buzz } from './audio.js';
 import {
   RIVALS, ACHIEVEMENTS, loadProfile, saveProfile, levelInfo, recordMatch, todayKey, daySeed,
+  todaysQuests, QUEST_XP, dailyNumber, dailyRules, dailyStreak, shareText, solvePuzzle, recordRivalry,
 } from './profile.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -155,10 +158,14 @@ const SCREENS = {
         ${medallion(next.glyph, next.color, 62)}
         <span><b>Journey</b><small>${beaten}/${RIVALS.length} rivals beaten · next: ${next.name}</small></span>
       </button>
+      <div class="panel quests"><h3>Today's quests</h3>${todaysQuests(profile).map((q) => `
+        <div class="quest ${q.have >= q.goal ? 'done' : ''}"><span>${q.text}<div class="xp"><i style="width:${(q.have / q.goal) * 100}%"></i></div></span>
+        <b>${q.have >= q.goal ? '✓' : `${q.have}/${q.goal}`}</b><em>+${QUEST_XP}</em></div>`).join('')}</div>
       <div class="tiles">
         <button class="tile" data-act="go" data-to="quick"><em>⚡</em><b>Quick Match</b><small>Play the bots</small></button>
         <button class="tile" data-act="go" data-to="friends"><em>👥</em><b>With Friends</b><small>Online room code</small></button>
-        <button class="tile" data-act="daily"><em>📅</em><b>Daily Deal</b><small>${daily ? (daily === 'win' ? 'Won today ✓' : 'Played today') : 'New cards today'}</small></button>
+        <button class="tile ${daily ? '' : 'fresh'}" data-act="go" data-to="daily"><em>📅</em><b>Daily Deal</b><small>${dailyStreak(profile) ? `🔥 ${dailyStreak(profile)} day streak · ` : ''}${daily ? 'played' : 'new today'}</small></button>
+        <button class="tile" data-act="go" data-to="puzzles"><em>🧩</em><b>Puzzles</b><small>${Object.keys(profile.puzzles).length}/${PUZZLE_COUNT} solved</small></button>
         <button class="tile" data-act="go" data-to="collection"><em>🎨</em><b>Collection</b><small>Tables and chips</small></button>
       </div>
       <div class="home-links">
@@ -169,6 +176,43 @@ const SCREENS = {
         <button data-act="refresh">Refresh</button>
       </div>
       <p class="version">v${APP_VERSION} · Created by Bill Parsons</p>
+    </div>`;
+  },
+
+  daily() {
+    const key = todayKey();
+    const [y, m] = key.split('-').map(Number);
+    const first = new Date(y, m - 1, 1).getDay();
+    const days = new Date(y, m, 0).getDate();
+    const cells = Array.from({ length: first }, () => '<i></i>');
+    for (let d = 1; d <= days; d++) {
+      const k = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const r = profile.daily[k];
+      const won = r === 'win' || r?.won;
+      cells.push(`<i class="${r ? (won ? 'won' : 'lost') : ''} ${k === key ? 'today' : ''}">${d}</i>`);
+    }
+    const played = profile.daily[key];
+    return `${header('Daily Deal')}
+    <div class="page">
+      <div class="panel daily-head"><b>#${dailyNumber(key)}</b><small>Everyone gets the same cards today.${dailyRules(key) === 'blast' ? ' It’s the weekend: 💥 Blast rules.' : ''}</small>
+        <span class="flame">🔥 ${dailyStreak(profile)}<small>day streak</small></span></div>
+      <div class="panel"><h3>${new Date(y, m - 1, 1).toLocaleString(undefined, { month: 'long', year: 'numeric' })}</h3>
+        <div class="calendar">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<b>${d}</b>`).join('')}${cells.join('')}</div></div>
+      <button class="btn gold wide big" data-act="daily">${played ? 'Play again (practice)' : 'Play today’s deal'}</button>
+      ${played ? '<button class="btn wide" data-act="share-daily">Share result</button>' : ''}
+    </div>`;
+  },
+
+  puzzles() {
+    let next = 1;
+    while (next < PUZZLE_COUNT && profile.puzzles[next]) next++;
+    const groups = [...new Set(Array.from({ length: PUZZLE_COUNT }, (_, i) => (i < 28 ? puzzleKind(i + 1).name : 'Master class')))];
+    return `${header('Puzzles')}
+    <div class="page">
+      <p class="note">Make the line in the moves given. No opponent, no timer.</p>
+      ${groups.map((g) => `<div class="panel"><h3>${g}</h3><div class="puzzle-grid">${Array.from({ length: PUZZLE_COUNT }, (_, i) => i + 1)
+        .filter((n) => (n <= 28 ? puzzleKind(n).name : 'Master class') === g)
+        .map((n) => `<button data-act="puzzle" data-n="${n}" class="${profile.puzzles[n] ? 'solved' : ''} ${n === next ? 'next' : ''}" ${n > next && !profile.puzzles[n] ? 'disabled' : ''}>${profile.puzzles[n] ? '★' : n}</button>`).join('')}</div></div>`).join('')}
     </div>`;
   },
 
@@ -192,7 +236,9 @@ const SCREENS = {
     return `${header('Quick Match')}
     <div class="page">
       <div class="panel"><h3>Table</h3>${seg('format', setup.format, [['duel', '1 v 1'], ['pairs', '2 v 2'], ['three', '3-way']])}
-        <small>${{ duel: 'You against one bot. First to 2 lines.', pairs: 'You and a bot partner against two bots. First to 2 lines.', three: 'You against two bots. First line wins.' }[setup.format]}</small></div>
+        <small>${{ duel: 'You against one bot.', pairs: 'You and a bot partner against two bots.', three: 'You against two bots.' }[setup.format]} ${(setup.format === 'three' ? 1 : 2) + (profile.rules === 'blast' ? 1 : 0) === 1 ? 'First line wins.' : `First to ${(setup.format === 'three' ? 1 : 2) + (profile.rules === 'blast' ? 1 : 0)} lines.`}</small></div>
+      <div class="panel"><h3>Rules</h3>${seg('rules', profile.rules, [['classic', 'Classic'], ['blast', '💥 Blast']])}
+        <small>${profile.rules === 'blast' ? 'A finished line blows away opponent chips around it and shoves your own, which can set off another. One extra line needed to win.' : 'The original game.'}</small></div>
       <div class="panel"><h3>Difficulty</h3>${seg('level', setup.level, [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']])}</div>
       <div class="panel"><h3>Turn timer</h3>${seg('soloTimer', profile.settings.soloTimer, [[0, 'Off'], [30, '30s'], [60, '60s']])}</div>
       <button class="btn gold wide big" data-act="quick-start">Deal me in</button>
@@ -226,11 +272,14 @@ const SCREENS = {
         <div class="team" style="--c:${colors[t]}">
           <button class="team-head" data-act="team-color" data-team="${t}">${emblemSvg(t, colors[t], 30)}<b>${TEAM_NAMES[t]}</b></button>
           ${Object.entries(room.players).filter(([, p]) => p.team === t).map(([id, p]) => `
-            <div class="seat">${esc(p.name)}${id === room.hostId ? ' <i>host</i>' : ''}${id === playerId ? ' <i>you</i>' : ''}
+            <div class="seat">${esc(p.name)}${id === room.hostId ? ' <i>host</i>' : ''}${id === playerId ? ' <i>you</i>' : ''}${profile.friends[id] ? ` <i>you ${profile.friends[id].w} · ${profile.friends[id].l} them</i>` : ''}
               ${p.isBot && isHost ? `<button data-act="remove-bot" data-id="${id}" aria-label="Remove bot">×</button>` : ''}</div>`).join('')}
           ${room.players[playerId]?.team === t ? '' : `<button class="btn small" data-act="join-team" data-team="${t}">Join</button>`}
           ${isHost && count < 12 ? `<button class="btn small ghost" data-act="add-bot" data-team="${t}">+ Bot</button>` : ''}
         </div>`).join('')}</div>
+      <div class="panel"><h3>Rules</h3>${isHost
+        ? seg('netRules', room.settings.rules || 'classic', [['classic', 'Classic'], ['blast', '💥 Blast']])
+        : `<small>${room.settings.rules === 'blast' ? '💥 Blast' : 'Classic'}</small>`}</div>
       <div class="panel"><h3>Turn timer</h3>${isHost
         ? seg('turnSeconds', room.settings.turnSeconds, [[0, 'Off'], [30, '30s'], [45, '45s'], [90, '90s']])
         : `<small>${room.settings.turnSeconds ? `${room.settings.turnSeconds} seconds` : 'Off'}</small>`}</div>
@@ -273,6 +322,7 @@ const HOWTO = [
   ['Make a line of five', 'Play a card, then your chip lands on the matching space. Five in a row, any direction, completes a line. Two lines win (one line in a 3-team game).', '<div class="demo-line"><i></i><i></i><i></i><i></i><i></i></div>'],
   ['Every card has two spaces', 'Each card appears twice on the board. Tap a card to see where it can go, then tap a glowing space. The four linked corners are free for everyone.', () => `<div class="demo-cards">${cardSvg('QH')}${cardSvg('7S')}</div>`],
   ['Two kinds of jack', 'WILD puts your chip on any open space. CUT removes one opponent chip. Select the jack first, then tap. Chips in a completed line are safe.', () => `<div class="demo-cards">${cardSvg('JD')}${cardSvg('JS')}</div>`],
+  ['Blast mode', 'Finish a line and it explodes: opponent chips touching it are destroyed, and your loose chips are shoved outward. Shove one into a new line and it explodes again.', '<div class="demo-ring blasty"></div>'],
   ['Dead cards and warnings', 'If both spaces for a card are covered, select it and swap it, once per turn, then keep playing. A dashed ring marks a space that would finish someone’s line. Press and hold any chip to see the card under it.', '<div class="demo-ring"></div>'],
 ];
 function howto(page = 0) {
@@ -306,7 +356,7 @@ function readSave() {
   } catch { return null; }
 }
 function writeSave() {
-  if (!match) return;
+  if (!match || match.meta.mode === 'puzzle') return;
   const data = match.kind === 'online' ? { kind: 'online', code: match.code } : { kind: 'local', room: match.room, meta: match.meta };
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* ignore */ }
 }
@@ -318,6 +368,9 @@ function dropMatch({ keepSave = false } = {}) {
   match = null;
   ui.selected = null;
   ui.sending = false;
+  setTension(false);
+  pointsCalled = new Set();
+  document.querySelectorAll('.bubble').forEach((b) => b.remove());
   clock = { key: null, deadline: 0, total: 0, sent: false };
   shown = { gameKey: null, moveNo: 0, turnNo: 0, finished: false };
   $('#results').hidden = true;
@@ -331,7 +384,7 @@ function localMatch(meta, players, teamCount, { seed, order } = {}) {
   const seats = order || turnOrder(players);
   const room = {
     hostId: playerId, state: 'playing', paused: false, players, order: seats,
-    settings: { teamCount, turnSeconds: meta.mode === 'quick' ? Number(profile.settings.soloTimer) : 0 },
+    settings: { teamCount, rules: meta.rules || 'classic', turnSeconds: meta.mode === 'quick' ? Number(profile.settings.soloTimer) : 0 },
     game: createGame(seats, seed), startedAt: Date.now(),
   };
   match = { kind: 'local', room, meta };
@@ -350,7 +403,7 @@ function startQuick() {
     const name = botName(Object.values(players).map((p) => p.name));
     players[`bot-${i + 1}`] = { name, team, joinedAt: i + 1, isBot: true, level };
   });
-  localMatch({ mode: 'quick', level }, players, format === 'three' ? 3 : 2);
+  localMatch({ mode: 'quick', level, rules: profile.rules }, players, format === 'three' ? 3 : 2);
 }
 
 function startRival(id) {
@@ -370,7 +423,16 @@ function startDaily() {
     [playerId]: human(),
     'bot-1': { name: 'The Dealer', team: 1, joinedAt: 1, isBot: true, level: 'medium' },
   };
-  localMatch({ mode: 'daily', level: 'medium', dayKey }, players, 2, { seed: daySeed(dayKey), order: [playerId, 'bot-1'] });
+  localMatch({ mode: 'daily', level: 'medium', dayKey, rules: dailyRules(dayKey) }, players, 2, { seed: daySeed(dayKey), order: [playerId, 'bot-1'] });
+}
+
+function startPuzzle(n) {
+  const puzzle = makePuzzle(n);
+  if (!puzzle) return;
+  dropMatch({ keepSave: true }); // a puzzle never replaces your saved match
+  match = { kind: 'local', room: { ...puzzleRoom(puzzle, playerId, playerName || 'You'), startedAt: Date.now() }, meta: { mode: 'puzzle', n, rules: puzzle.rules } };
+  show('game');
+  pump();
 }
 
 async function getNet() {
@@ -388,6 +450,9 @@ async function enterOnline(code) {
     if (match !== mine) return;
     if (room.v !== api.PROTOCOL || !room.players[playerId]) { gone('You are no longer in that room.'); return; }
     mine.room = room;
+    const emote = room.emote;
+    if (mine.emoteSeen !== undefined && emote && emote.n !== mine.emoteSeen) setTimeout(() => speak(emote.pid, emote.e, true), 50);
+    mine.emoteSeen = emote ? emote.n : null;
     applyLook();
     if (room.state === 'lobby') {
       shown.gameKey = null;
@@ -484,13 +549,20 @@ async function intro(room) {
   board.sync(room.game.board, room.game.sequences);
   renderHud();
   board.resize();
-  if (room.game.moveNo === 0) {
+  if (room.game.moveNo === 0 && match.meta.mode === 'puzzle') {
+    const k = puzzleKind(match.meta.n);
+    sfx.deal();
+    banner(`Puzzle ${match.meta.n}`, `${k.lines} line${k.lines > 1 ? 's' : ''} in ${k.moves} move${k.moves > 1 ? 's' : ''}`);
+    renderHand();
+    await wait(profile.settings.calm ? 200 : 700);
+  } else if (room.game.moveNo === 0) {
     sfx.deal();
     const rival = match.meta.mode === 'journey' && RIVALS.find((r) => r.id === match.meta.rivalId);
     if (rival) banner(rival.name, `“${rival.line}”`, rival.color, 1900);
     else {
-      const need = sequencesNeededToWin(room.settings.teamCount);
-      banner(match.meta.mode === 'daily' ? 'Daily Deal' : 'Game on', `First to ${need} line${need > 1 ? 's' : ''}`);
+      const need = linesToWin(room.settings);
+      const title = match.meta.mode === 'daily' ? 'Daily Deal' : room.settings.rules === 'blast' ? '💥 Blast' : 'Game on';
+      banner(title, `First to ${need} line${need > 1 ? 's' : ''}`);
     }
     renderHand();
     await wait(profile.settings.calm ? 200 : 900);
@@ -548,26 +620,51 @@ async function animateMove(room, move) {
     else if (isOneEyedJack(move.code)) { sfx.remove(); banner('Cut!', mine ? '' : name, color, 900); }
     await flyCard(move.code, from, board.clientPoint(move.index), mine ? {} : { hold: 520, caption: name });
     if (match?.room !== room && gameKey(match?.room || room) !== shown.gameKey) return;
+    // The chip that wins the match falls in slow motion.
+    const final = room.state === 'finished' && move.lines > 0 && room.game.winnerTeam === move.team;
     if (move.action === 'remove') {
       board.remove(move.index, move.removed);
       haptic([20, 30, 40]);
       await wait(250);
     } else {
       sfx.cardLay();
-      board.drop(move.index, move.team);
-      await wait(profile.settings.calm ? 100 : 420);
+      if (final) sfx.slow();
+      board.drop(move.index, move.team, final ? 3.2 : 1);
+      await wait(profile.settings.calm ? 100 : final ? 1500 : 420);
     }
+    react(move, mine);
+    if (move.blocked && !move.lines) { banner('Blocked!', mine ? '' : name, color, 850); sfx.warn(); }
     if (move.lines) {
-      const made = room.game.sequences.slice(-move.lines);
+      const all = room.game.sequences.slice(-(move.total || move.lines));
+      let at = move.lines;
+      let made = all.slice(0, at);
       for (const seq of made) board.chain(seq);
       sfx.sequence();
       sfx.chain();
       haptic([40, 60, 40, 60, 90]);
       const counts = lineCounts(room.game.sequences, room.settings.teamCount);
-      const left = sequencesNeededToWin(room.settings.teamCount) - counts[move.team];
+      const left = linesToWin(room.settings) - counts[move.team];
       banner('Chain!', left > 0 ? `${name} — ${left} more to win` : `${name} finished it`, color, 1600);
       renderHud();
-      await wait(1500);
+      await wait(1400);
+      let links = 1;
+      for (const wave of move.waves || []) {
+        if (!wave.removed.length && !wave.moved.length) continue;
+        for (const seq of made) board.shockwave(seq);
+        sfx.boom();
+        haptic([80, 40, 120]);
+        for (const r of wave.removed) board.remove(r.i, r.team);
+        for (const m of wave.moved) board.shove(m.from, m.to, move.team);
+        await wait(700);
+        made = all.slice(at, at + wave.lines);
+        at += wave.lines;
+        if (!made.length) continue;
+        for (const seq of made) board.chain(seq);
+        sfx.sequence();
+        sfx.chain();
+        banner(`Chain reaction x${++links}!`, name, color, 1600);
+        await wait(1400);
+      }
     }
   } else if (move.type === 'swap') {
     if (!mine) toast(`${name} swapped a dead card`);
@@ -589,11 +686,17 @@ function settle() {
   renderHud();
   renderHand();
 
+  const puzzle = match.meta.mode === 'puzzle';
+  if (puzzle && room.state === 'playing' && (game.stats[playerId]?.cards || 0) >= puzzleKind(match.meta.n).moves) {
+    if (!shown.finished) { shown.finished = true; sfx.lose(); showPuzzleResult(false); }
+    return;
+  }
+  checkMatchPoint(room);
   if (room.state === 'finished') {
     clearTimeout(botTimer);
     clock.key = null;
     if (!shown.finished) { shown.finished = true; finishMatch(room); }
-    else if (!$('#results').hidden) showResults(); // vote count changed
+    else if (!puzzle && !$('#results').hidden) showResults(); // vote count changed
     return;
   }
   shown.finished = false;
@@ -603,7 +706,7 @@ function settle() {
     const first = shown.turnNo === 0 && game.moveNo === 0;
     shown.turnNo = game.turnNo;
     ui.selected = null;
-    if (myTurn()) {
+    if (myTurn() && !puzzle) {
       if (!first) {
         sfx.turn();
         haptic(30);
@@ -677,10 +780,11 @@ function renderHud() {
   const room = match.room;
   const { teamCount } = room.settings;
   const counts = lineCounts(room.game.sequences, teamCount);
-  const need = sequencesNeededToWin(teamCount);
+  const need = linesToWin(room.settings);
   const colors = teamColors();
   $('#hud').innerHTML = Array.from({ length: teamCount }, (_, t) => {
     const members = room.order.filter((id) => room.players[id]?.team === t);
+    if (!members.length) return '';
     const active = room.state === 'playing' && room.players[room.game.currentPlayerId]?.team === t;
     return `<div class="side ${active ? 'active' : ''}" style="--c:${colors[t]}">
       <div class="side-head">${emblemSvg(t, colors[t], 20)}<span class="pips">${Array.from({ length: need }, (_, i) => `<i class="${i < counts[t] ? 'on' : ''}"></i>`).join('')}</span></div>
@@ -731,7 +835,10 @@ function renderHand() {
   const sel = opts.cards.find((c) => c.id === ui.selected);
   let hint = '';
   let button = '';
-  if (room.state === 'finished') { hint = 'Match over'; button = '<button class="btn small gold" data-act="results">Results</button>'; }
+  const puzzle = match.meta.mode === 'puzzle' && puzzleKind(match.meta.n);
+  const spent = puzzle && (game.stats[playerId]?.cards || 0) >= puzzle.moves;
+  if (spent && room.state !== 'finished') { hint = 'Out of moves'; button = '<button class="btn small gold" data-act="puzzle-retry">Try again</button>'; }
+  else if (room.state === 'finished') { hint = puzzle ? 'Solved!' : 'Match over'; button = '<button class="btn small gold" data-act="results">Results</button>'; }
   else if (room.paused) hint = 'Paused';
   else if (ui.sending) hint = 'Sending…';
   else if (!myTurn()) hint = `${current()?.name || 'Waiting'} is thinking…`;
@@ -742,25 +849,30 @@ function renderHand() {
   else if (sel) hint = isOneEyedJack(sel.code) ? 'Tap a chip to cut it' : isTwoEyedJack(sel.code) ? 'Tap any open space' : 'Tap a glowing space';
   else if (opts.mustPass) { hint = 'No moves available'; button = '<button class="btn small gold" data-act="pass">Pass turn</button>'; }
   else if (opts.canSwap) hint = 'Your turn · a greyed card can be swapped';
-  else hint = 'Your turn · pick a card or a glowing space';
+  else if (puzzle) {
+    const left = puzzle.moves - (game.stats[playerId]?.cards || 0);
+    hint = `Make ${puzzle.lines} line${puzzle.lines > 1 ? 's' : ''} · ${left} move${left > 1 ? 's' : ''} left`;
+  } else hint = 'Your turn · pick a card or a glowing space';
   $('#hint').textContent = hint;
+  $('#emotes').hidden = match.kind !== 'online';
   $('#action').innerHTML = button;
 
   // board highlights
   let targets = new Set();
   let kind = 'place';
-  if (turn) {
+  if (turn && !spent) {
     if (sel) { targets = new Set(sel.targets); kind = sel.action; }
     else for (const c of opts.cards) if (!isJack(c.code)) for (const t of c.targets) targets.add(t);
   }
   board.targets = targets;
   board.targetKind = kind;
-  board.threats = profile.settings.alerts && room.state === 'playing' && !pumping
+  board.threats = profile.settings.alerts && !puzzle && room.state === 'playing' && !pumping
     ? threatCells(game.board, game.sequences, room.settings.teamCount) : new Map();
 }
 
 function onBoardTap(index) {
   if (!myTurn() || pumping || ui.sending) return;
+  if (match.meta.mode === 'puzzle' && (match.room.game.stats[playerId]?.cards || 0) >= puzzleKind(match.meta.n).moves) return;
   const game = match.room.game;
   const opts = options(game, me().team, game.hands[playerId]);
   const sel = opts.cards.find((c) => c.id === ui.selected);
@@ -786,9 +898,12 @@ function onBoardTap(index) {
 
 // ---------------- results ----------------
 function finishMatch(room) {
+  if (match.meta.mode === 'puzzle') { finishPuzzle(); return; }
   const game = room.game;
   const mine = me();
   const won = !game.draw && game.winnerTeam === mine.team;
+  setTension(false);
+  const myLines = game.sequences.filter((q) => q.by === playerId);
   const s = game.stats[playerId] || { cards: 0, wilds: 0, cuts: 0, lines: 0 };
   const counts = lineCounts(game.sequences, room.settings.teamCount);
   const key = gameKey(room);
@@ -799,7 +914,17 @@ function finishMatch(room) {
       won, draw: !!game.draw, lines: s.lines, cards: s.cards, wilds: s.wilds, cuts: s.cuts,
       opponentLines: counts.reduce((sum, n, t) => sum + (t === mine.team ? 0 : n), 0),
       mode: match.meta.mode, rivalId: match.meta.rivalId, level: match.meta.level, dayKey: match.meta.dayKey,
+      rules: room.settings.rules, blocks: s.blocks || 0, blasted: s.blasted || 0,
+      teamLines: counts[mine.team],
+      chain: game.lastMove?.pid === playerId ? (game.lastMove.waves || []).filter((w) => w.lines).length : 0,
+      diagonal: myLines.some((q) => q.cells[0] % 10 !== q.cells[4] % 10 && Math.floor(q.cells[0] / 10) !== Math.floor(q.cells[4] / 10)) ? 1 : 0,
+      corner: myLines.some((q) => q.cells.some(isCorner)) ? 1 : 0,
     });
+    if (match.kind === 'online' && !game.draw) {
+      for (const [id, p] of Object.entries(room.players)) {
+        if (id !== playerId && !p.isBot && p.team !== mine.team && (won || p.team === game.winnerTeam)) recordRivalry(profile, id, p.name, won);
+      }
+    }
   }
   match.result = { won, reward, key };
   if (match.kind === 'local') localStorage.removeItem(SAVE_KEY);
@@ -808,6 +933,7 @@ function finishMatch(room) {
   else {
     board.celebrate(game.winnerTeam);
     banner(won ? 'Victory!' : `${TEAM_NAMES[game.winnerTeam]} wins`, '', teamColors()[game.winnerTeam], 2000);
+    react({ type: 'end', won }, false);
     if (won) { sfx.win(); haptic([60, 40, 60, 40, 140]); sky.confetti([teamColors()[mine.team], '#ffe08a', '#ffffff']); }
     else sfx.lose();
   }
@@ -835,6 +961,14 @@ function showResults() {
     if (won && next) primary = `<button class="btn gold wide big" data-act="rival" data-id="${next.id}">Next: ${next.name}</button><button class="btn wide" data-act="rematch">Play again</button>`;
   }
 
+  const rivals = match.kind === 'online'
+    ? Object.entries(room.players).filter(([id, p]) => !p.isBot && p.team !== me().team && profile.friends[id])
+      .map(([id, p]) => `<p class="rivalry">You <b>${profile.friends[id].w}</b> · <b>${profile.friends[id].l}</b> ${esc(p.name)}</p>`).join('')
+    : '';
+  const waiting = Object.keys(votes).filter((id) => id !== playerId && room.players[id]).map((id) => room.players[id].name);
+  const call = !voted && waiting.length ? `<p class="rivalry">${esc(waiting.join(' & '))} wants a rematch!</p>` : '';
+  if (mode === 'daily') primary = '<button class="btn gold wide big" data-act="share-daily">Share result</button><button class="btn wide" data-act="rematch">Practice again</button>';
+
   let rewardHtml = '';
   if (reward) {
     const lv = levelInfo(reward.xpAfter);
@@ -856,6 +990,7 @@ function showResults() {
   el.innerHTML = `<div class="results-inner">
     <h2 class="${won ? 'win' : ''}">${game.draw ? 'Draw' : won ? 'Victory' : 'Defeat'}</h2>
     <p>${game.draw ? 'Nobody could move.' : `${esc(winners.join(' & '))} · ${TEAM_NAMES[game.winnerTeam]} team`}</p>
+    ${rivals}${call}
     ${rewardHtml}
     <table><thead><tr><th></th><td>Lines</td><td>Cards</td><td>Wild</td><td>Cut</td></tr></thead><tbody>${rows}</tbody></table>
     ${primary}
@@ -871,7 +1006,7 @@ function gameMenu() {
   openModal('menu', `<h3>${online ? `Room ${esc(match.code)}` : 'Paused'}</h3>
     <button class="btn gold wide" data-act="close">Back to the game</button>
     ${online && room.state === 'playing' ? `<button class="btn wide" data-act="pause">${room.paused ? 'Resume for everyone' : 'Pause for everyone'}</button>` : ''}
-    ${(!online || host) && match.meta.mode !== 'daily' ? '<button class="btn wide" data-act="restart">Restart with a fresh deal</button>' : ''}
+    ${(!online || host) && !['daily', 'puzzle'].includes(match.meta.mode) ? '<button class="btn wide" data-act="restart">Restart with a fresh deal</button>' : ''}
     ${online ? '<button class="btn wide" data-act="share">Invite link</button>' : ''}
     <button class="btn wide" data-act="howto">How to play</button>
     <button class="btn wide" data-act="settings">Settings</button>
@@ -892,6 +1027,99 @@ async function share() {
 }
 
 // ---------------- actions ----------------
+async function shareDaily() {
+  const key = todayKey();
+  if (!profile.daily[key]) return;
+  const text = shareText(profile, key, location.origin + location.pathname);
+  try {
+    if (navigator.share) { await navigator.share({ text }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Result copied'); }
+  catch { toast('Could not share'); }
+}
+
+// ---------------- drama ----------------
+function speak(pid, text, big = false) {
+  const anchor = screen === 'game' && $(`[data-player="${CSS.escape(pid)}"]`);
+  if (!anchor) return;
+  const box = anchor.getBoundingClientRect();
+  document.querySelector(`.bubble[data-for="${CSS.escape(pid)}"]`)?.remove();
+  const el = document.createElement('div');
+  el.className = `bubble ${big ? 'big' : ''}`;
+  el.dataset.for = pid;
+  el.textContent = text;
+  el.style.left = `${Math.max(8, Math.min(window.innerWidth - 190, box.left))}px`;
+  el.style.top = `${box.bottom + 10}px`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+/** Bots have something to say about what just happened. */
+function react(move, mine) {
+  const room = match?.room;
+  if (!room || match.meta.mode === 'puzzle') return;
+  const bots = room.order.filter((id) => room.players[id]?.isBot);
+  if (!bots.length) return;
+  const who = match.meta.rivalId || 'bot';
+  const say = (pid, event, chance = 1) => { if (Math.random() < chance) speak(pid, quip(who, event)); };
+  const foe = bots.find((id) => room.players[id].team !== me().team);
+  if (move.type === 'end') { if (foe) say(foe, move.won ? 'lose' : 'win'); return; }
+  if (!mine && room.players[move.pid]?.isBot) {
+    if (move.lines) say(move.pid, 'line');
+    else if (move.action === 'remove') say(move.pid, 'cut', 0.6);
+    else if (move.blocked) say(move.pid, 'block', 0.6);
+  } else if (move.lines && foe && room.players[foe].team !== move.team) say(foe, 'hit');
+}
+
+let tensionTimer = null;
+let pointsCalled = new Set();
+function setTension(on) {
+  if (on && !tensionTimer) tensionTimer = setInterval(() => { if (screen === 'game' && !ui.modal) sfx.heartbeat(); }, 1300);
+  if (!on) { clearInterval(tensionTimer); tensionTimer = null; }
+  document.body.classList.toggle('tense', on);
+}
+
+/** A heartbeat while anyone is a single chip from winning. */
+function checkMatchPoint(room) {
+  if (room.state !== 'playing' || match.meta.mode === 'puzzle') { setTension(false); return; }
+  const { game, settings } = room;
+  const counts = lineCounts(game.sequences, settings.teamCount);
+  const need = linesToWin(settings);
+  const close = [...new Set(threatCells(game.board, game.sequences, settings.teamCount).values())].filter((t) => counts[t] === need - 1);
+  for (const t of close) {
+    if (pointsCalled.has(t)) continue;
+    pointsCalled.add(t);
+    banner('Match point', `${t === me().team ? 'You are' : `${TEAM_NAMES[t]} is`} one chip away`, teamColors()[t], 1400);
+  }
+  setTension(close.length > 0);
+}
+
+// ---------------- puzzles ----------------
+function finishPuzzle() {
+  const n = match.meta.n;
+  const xp = solvePuzzle(profile, n);
+  board.celebrate(0);
+  sfx.win();
+  haptic([60, 40, 140]);
+  sky.confetti([teamColors()[0], '#ffe08a', '#ffffff']);
+  banner('Solved!', '', teamColors()[0], 1500);
+  const mine = match;
+  setTimeout(() => { if (match === mine) showPuzzleResult(true, xp); }, 1900);
+}
+
+function showPuzzleResult(solved, xp = 0) {
+  const n = match.meta.n;
+  const el = $('#results');
+  el.innerHTML = `<div class="results-inner puzzle-result">
+    <h2 class="${solved ? 'win' : ''}">${solved ? 'Solved' : 'Not yet'}</h2>
+    <p>Puzzle ${n} · ${puzzleKind(n).name}${xp ? ` · +${xp} XP` : ''}</p>
+    ${solved && n < PUZZLE_COUNT ? `<button class="btn gold wide big" data-act="puzzle" data-n="${n + 1}">Next puzzle</button>` : ''}
+    <button class="btn wide ${solved ? '' : 'gold big'}" data-act="puzzle-retry">${solved ? 'Play it again' : 'Try again'}</button>
+    <div class="row"><button class="btn ghost" data-act="peek">View board</button><button class="btn ghost" data-act="puzzle-list">All puzzles</button></div>
+  </div>`;
+  el.hidden = false;
+}
+
 async function busy(el, fn) {
   el.disabled = true;
   try { await fn(); }
@@ -925,8 +1153,10 @@ const ACTIONS = {
   },
   pick(el) {
     const { key, val } = el.dataset;
+    if (key === 'netRules') { net.update(match.code, { 'settings.rules': val }).catch((e) => toast(e.message)); return; }
     if (key === 'turnSeconds') { net.update(match.code, { 'settings.turnSeconds': Number(val) }).catch((e) => toast(e.message)); return; }
     if (key === 'soloTimer') { profile.settings.soloTimer = Number(val); saveProfile(profile); }
+    else if (key === 'rules') { profile.rules = val; saveProfile(profile); }
     else setup[key] = key === 'onlineTeams' ? Number(val) : val;
     const code = $('#code')?.value;
     rerender();
@@ -935,6 +1165,16 @@ const ACTIONS = {
   rival: (el) => startRival(el.dataset.id),
   'quick-start': startQuick,
   daily: startDaily,
+  'share-daily': shareDaily,
+  puzzle: (el) => startPuzzle(Number(el.dataset.n)),
+  'puzzle-retry': () => startPuzzle(match.meta.n),
+  'puzzle-list': () => { leave(); show('puzzles'); },
+  emote(el) {
+    const now = Date.now();
+    if (now - (ui.emotedAt || 0) < 1500) return;
+    ui.emotedAt = now;
+    net.update(match.code, { emote: { pid: playerId, e: EMOTES[Number(el.dataset.i)], n: now } }).catch(() => {});
+  },
   resume() {
     const save = readSave();
     if (!save) { show('home'); return; }
@@ -1017,6 +1257,7 @@ function rematch() {
   const { meta, room } = match;
   if (meta.mode === 'journey') startRival(meta.rivalId);
   else if (meta.mode === 'daily') startDaily();
+  else if (meta.mode === 'puzzle') startPuzzle(meta.n);
   else localMatch(meta, room.players, room.settings.teamCount, { order: turnOrder(room.players, { shuffle: true }) });
 }
 
@@ -1043,6 +1284,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------- boot ----------------
+$('#emotes').innerHTML = EMOTES.map((e, i) => `<button data-act="emote" data-i="${i}" aria-label="React">${e}</button>`).join('');
 applyLook();
 localStorage.removeItem('cr_solo'); // saves from the previous version can't be resumed
 localStorage.removeItem('cr_room');

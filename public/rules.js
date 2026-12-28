@@ -91,8 +91,13 @@ export function lineCounts(sequences, teamCount) {
   return counts;
 }
 
-export function winnerFrom(sequences, teamCount) {
-  const need = sequencesNeededToWin(teamCount);
+/** Lines needed to win. Blast mode asks for one more, since lines come faster. */
+export function linesToWin(settings) {
+  if (settings.need) return settings.need; // puzzles
+  return sequencesNeededToWin(settings.teamCount) + (settings.rules === 'blast' ? 1 : 0);
+}
+
+export function winnerFrom(sequences, teamCount, need = sequencesNeededToWin(teamCount)) {
   const i = lineCounts(sequences, teamCount).findIndex((c) => c >= need);
   return i === -1 ? null : i;
 }
@@ -114,6 +119,57 @@ export function threatCells(board, sequences, teamCount) {
     }
   }
   return out;
+}
+
+const ORTHOGONAL = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+const DIAGONAL = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+
+/**
+ * Blast mode. Each new line sends out a shockwave: opponent chips touching it
+ * are destroyed, and the mover's own loose chips touching it are shoved one
+ * space outward. A shoved chip that completes a line blasts again. Chips already
+ * in a line are never affected. Mutates board and sequences; returns the waves.
+ */
+export function blast(board, sequences, made, team) {
+  const waves = [];
+  let fresh = made;
+  while (fresh.length) {
+    const locked = lockedSet(sequences);
+    const removed = [];
+    const pushes = [];
+    const seen = new Set();
+    // Straight neighbours first, so chips fly directly away from the line.
+    for (const offsets of [ORTHOGONAL, DIAGONAL]) {
+      for (const seq of fresh) {
+        for (const cell of seq.cells) {
+          for (const [dr, dc] of offsets) {
+            const n = indexAt(row(cell) + dr, col(cell) + dc);
+            if (n === -1 || seen.has(n) || locked.has(n) || isCorner(n) || board[n] == null) continue;
+            seen.add(n);
+            if (board[n] !== team) removed.push({ i: n, team: board[n] });
+            else pushes.push({ from: n, dr, dc });
+          }
+        }
+      }
+    }
+    for (const r of removed) board[r.i] = null;
+    const moved = [];
+    for (const p of pushes) {
+      const to = indexAt(row(p.from) + p.dr, col(p.from) + p.dc);
+      if (to === -1 || isCorner(to) || board[to] != null) continue;
+      board[to] = team;
+      board[p.from] = null;
+      moved.push({ from: p.from, to });
+    }
+    const next = [];
+    for (const m of moved) {
+      for (const s of newSequences(board, sequences.concat(next), team, m.to)) next.push(s);
+    }
+    sequences.push(...next);
+    waves.push({ removed, moved, lines: next.length });
+    fresh = next;
+  }
+  return waves;
 }
 
 export { BOARD_LAYOUT, sequencesNeededToWin };

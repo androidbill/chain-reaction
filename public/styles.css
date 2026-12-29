@@ -400,4 +400,7 @@ body:has(#install:not([hidden])) .home .version { display: none; }
   #install { right: auto; max-width: 340px; }
 }
 
+.rename { display: flex; gap: 8px; }
+.rename input { flex: 1; min-width: 0; }
+
 body.calm *, body.calm *::before { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }

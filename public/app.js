@@ -1236,10 +1236,19 @@ const ACTIONS = {
     const p = match.room.players[id];
     if (!p) return;
     const colors = teamColors();
-    openModal('seat', `<h3>Move ${esc(id === playerId ? 'yourself' : p.name)}</h3>
+    openModal('seat', `<h3>${esc(id === playerId ? 'You' : p.name)}</h3>
+      <div class="rename"><input id="rename" maxlength="20" value="${esc(p.name)}" aria-label="Name" autocomplete="off"><button class="btn" data-act="rename" data-id="${id}">Rename</button></div>
       ${Array.from({ length: match.room.settings.teamCount }, (_, t) => (p.team === t ? '' : `<button class="btn wide join" style="--c:${colors[t]};--ink:${inkOn(colors[t])}" data-act="move" data-id="${id}" data-team="${t}">To ${teamName(t)}</button>`)).join('')}
       ${p.isBot ? `<button class="btn wide" data-act="remove-bot" data-id="${id}">Remove bot</button>` : ''}
       <button class="btn wide ghost" data-act="close">Cancel</button>`);
+  },
+  rename(el) {
+    const { id } = el.dataset;
+    const name = $('#rename').value.trim();
+    if (!name) { toast('Enter a name'); return; }
+    closeModal();
+    if (!match.room.players[id]) return; // they left meanwhile
+    net.update(match.code, { [`players.${id}.name`]: name }).catch((e) => toast(e.message));
   },
   move(el) {
     closeModal();
@@ -1308,6 +1317,7 @@ document.addEventListener('keydown', (e) => {
     else if (screen === 'game') { if (ui.selected) { ui.selected = null; renderHand(); } else gameMenu(); }
   }
   if (e.key === 'Enter' && e.target.id === 'code') $('[data-act=join]').click();
+  if (e.key === 'Enter' && e.target.id === 'rename') $('[data-act=rename]').click();
   if (screen === 'game' && !ui.modal && /^[1-7]$/.test(e.key)) $('#hand').children[Number(e.key) - 1]?.click();
 });
 

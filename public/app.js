@@ -7,7 +7,7 @@ import { quip, EMOTES } from './drama.js';
 import { act, createGame, options, turnOrder } from './engine.js';
 import { chooseAction, botName, LEVELS } from './bot.js';
 import { BoardView } from './board-view.js';
-import { cardSvg, emblemSvg, medallion, chipSprite, THEMES, CHIPS, TEAM_NAMES, TEAM_DEFAULT_COLORS, TEAM_SWATCHES } from './art.js';
+import { cardSvg, emblemSvg, medallion, chipSprite, THEMES, CHIPS, TEAM_NAMES, TEAM_DEFAULT_COLORS } from './art.js';
 import { Sky } from './fx.js';
 import { sfx, setAudio, buzz } from './audio.js';
 import {
@@ -47,7 +47,7 @@ function haptic(p) { if (profile.settings.haptics) buzz(p); }
 
 // ---------------- look and settings ----------------
 function theme() { return THEMES.find((t) => t.id === profile.theme) || THEMES[0]; }
-function teamColors() { return match?.room?.settings?.teamColors?.length ? match.room.settings.teamColors : TEAM_DEFAULT_COLORS; }
+function teamColors() { return TEAM_DEFAULT_COLORS; }
 function applyLook() {
   const t = theme();
   const s = document.documentElement.style;
@@ -263,27 +263,40 @@ const SCREENS = {
     const isHost = room.hostId === playerId;
     const { teamCount } = room.settings;
     const colors = teamColors();
-    const count = Object.keys(room.players).length;
+    const all = Object.entries(room.players).sort((x, y) => x[1].joinedAt - y[1].joinedAt);
+    const mine = room.players[playerId].team;
+    const picking = mine < 0;
+    const unpicked = all.filter(([, p]) => p.team < 0);
+    const host = room.players[room.hostId]?.name || 'the host';
+    const seat = ([id, p]) => {
+      const score = profile.friends[id];
+      const inner = `${esc(p.name)}<i>${[id === playerId && 'you', id === room.hostId && 'host', p.isBot && 'bot', score && `you ${score.w} · ${score.l} them`].filter(Boolean).join(' · ')}</i>`;
+      return isHost ? `<button class="seat" data-act="seat" data-id="${id}">${inner}<em>⇄</em></button>` : `<div class="seat">${inner}</div>`;
+    };
     return `
     <header class="bar"><button class="icon-btn" data-act="leave" aria-label="Leave">‹</button><h2>Lobby</h2><span class="bar-space"></span></header>
     <div class="page">
       <button class="room-code" data-act="share"><small>Room code · tap to invite</small><b>${esc(match.code)}</b></button>
-      <div class="teams">${Array.from({ length: teamCount }, (_, t) => `
-        <div class="team" style="--c:${colors[t]}">
-          <button class="team-head" data-act="team-color" data-team="${t}">${emblemSvg(t, colors[t], 30)}<b>${TEAM_NAMES[t]}</b></button>
-          ${Object.entries(room.players).filter(([, p]) => p.team === t).map(([id, p]) => `
-            <div class="seat">${esc(p.name)}${id === room.hostId ? ' <i>host</i>' : ''}${id === playerId ? ' <i>you</i>' : ''}${profile.friends[id] ? ` <i>you ${profile.friends[id].w} · ${profile.friends[id].l} them</i>` : ''}
-              ${p.isBot && isHost ? `<button data-act="remove-bot" data-id="${id}" aria-label="Remove bot">×</button>` : ''}</div>`).join('')}
-          ${room.players[playerId]?.team === t ? '' : `<button class="btn small" data-act="join-team" data-team="${t}">Join</button>`}
-          ${isHost && count < 12 ? `<button class="btn small ghost" data-act="add-bot" data-team="${t}">+ Bot</button>` : ''}
-        </div>`).join('')}</div>
+      ${picking ? `<div class="pick-title"><b>Which color do you want?</b><small>${esc(host)}’s table</small></div>` : ''}
+      <div class="teams">${Array.from({ length: teamCount }, (_, t) => {
+        const members = all.filter(([, p]) => p.team === t);
+        return `
+        <div class="team ${mine === t ? 'mine' : ''}" style="--c:${colors[t]}">
+          <div class="team-head">${emblemSvg(t, colors[t], 30)}<b>${TEAM_NAMES[t]}</b></div>
+          ${members.map(seat).join('') || '<p class="empty">Nobody yet</p>'}
+          <span class="grow"></span>
+          ${mine === t ? '<p class="here">Your color</p>' : `<button class="btn ${picking ? 'join' : 'small ghost'}" data-act="join-team" data-team="${t}">${picking ? `Join ${TEAM_NAMES[t]}` : 'Switch here'}</button>`}
+          ${isHost && all.length < 12 ? `<button class="btn small ghost" data-act="add-bot" data-team="${t}">+ Bot</button>` : ''}
+        </div>`;
+      }).join('')}</div>
+      ${unpicked.length && !(picking && unpicked.length === 1) ? `<div class="panel"><h3>Choosing a color</h3><div class="waiting">${unpicked.map(seat).join('')}</div></div>` : ''}
       <div class="panel"><h3>Rules</h3>${isHost
         ? seg('netRules', room.settings.rules || 'classic', [['classic', 'Classic'], ['blast', '💥 Blast']])
         : `<small>${room.settings.rules === 'blast' ? '💥 Blast' : 'Classic'}</small>`}</div>
       <div class="panel"><h3>Turn timer</h3>${isHost
         ? seg('turnSeconds', room.settings.turnSeconds, [[0, 'Off'], [30, '30s'], [45, '45s'], [90, '90s']])
         : `<small>${room.settings.turnSeconds ? `${room.settings.turnSeconds} seconds` : 'Off'}</small>`}</div>
-      ${isHost ? '<button class="btn gold wide big" data-act="start">Start game</button>' : '<p class="note">Waiting for the host to start…</p>'}
+      ${isHost ? '<button class="btn gold wide big" data-act="start">Start game</button>' : `<p class="note">Waiting for ${esc(host)} to start…</p>`}
     </div>`;
   },
 
@@ -1186,7 +1199,7 @@ const ACTIONS = {
   },
   create: (el) => needName() || busy(el, async () => {
     const api = await getNet();
-    const code = await api.createRoom({ id: playerId, name: playerName }, setup.onlineTeams, TEAM_DEFAULT_COLORS);
+    const code = await api.createRoom({ id: playerId, name: playerName }, setup.onlineTeams);
     await enterOnline(code);
   }),
   join: (el) => needName() || busy(el, async () => {
@@ -1203,20 +1216,21 @@ const ACTIONS = {
     const id = `bot-${Math.random().toString(36).slice(2, 8)}`;
     net.update(match.code, { [`players.${id}`]: { name: botName(used), team: Number(el.dataset.team), joinedAt: Date.now(), isBot: true, level: 'medium' } }).catch((e) => toast(e.message));
   },
-  'remove-bot': (el) => net.update(match.code, { [`players.${el.dataset.id}`]: net.removeField() }).catch((e) => toast(e.message)),
-  'team-color'(el) {
-    const t = Number(el.dataset.team);
-    if (me().team !== t) { toast(`Join ${TEAM_NAMES[t]} to change its color`); return; }
-    const taken = teamColors().slice(0, match.room.settings.teamCount);
-    openModal('color', `<h3>${TEAM_NAMES[t]} color</h3><div class="colors">${TEAM_SWATCHES.map((c) =>
-      `<button style="background:${c}" data-act="set-color" data-team="${t}" data-color="${c}" ${taken.includes(c) ? 'disabled' : ''} aria-label="${c}"></button>`).join('')}</div>
-      <button class="btn wide" data-act="close">Cancel</button>`);
+  'remove-bot': (el) => closeModal() || net.update(match.code, { [`players.${el.dataset.id}`]: net.removeField() }).catch((e) => toast(e.message)),
+  seat(el) {
+    const id = el.dataset.id;
+    const p = match.room.players[id];
+    if (!p) return;
+    const colors = teamColors();
+    openModal('seat', `<h3>Move ${esc(id === playerId ? 'yourself' : p.name)}</h3>
+      ${Array.from({ length: match.room.settings.teamCount }, (_, t) => (p.team === t ? '' : `<button class="btn wide join" style="--c:${colors[t]}" data-act="move" data-id="${id}" data-team="${t}">To ${TEAM_NAMES[t]}</button>`)).join('')}
+      ${p.isBot ? `<button class="btn wide" data-act="remove-bot" data-id="${id}">Remove bot</button>` : ''}
+      <button class="btn wide ghost" data-act="close">Cancel</button>`);
   },
-  'set-color'(el) {
-    const colors = [...teamColors()];
-    colors[Number(el.dataset.team)] = el.dataset.color;
+  move(el) {
     closeModal();
-    net.update(match.code, { 'settings.teamColors': colors }).catch((e) => toast(e.message));
+    if (!match.room.players[el.dataset.id]) return; // they left meanwhile
+    net.update(match.code, { [`players.${el.dataset.id}.team`]: Number(el.dataset.team) }).catch((e) => toast(e.message));
   },
   start: (el) => busy(el, () => net.start(match.code)),
   leave,

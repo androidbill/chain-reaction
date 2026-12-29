@@ -5,7 +5,7 @@ import { act, createGame, turnOrder } from './engine.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const MAX_PLAYERS = 12;
-export const PROTOCOL = 3; // 3: blast rules
+export const PROTOCOL = 4; // 4: joiners pick their own color
 
 let fs = null;
 let db = null;
@@ -32,7 +32,7 @@ function makeCode() {
   return Array.from({ length: 4 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
 }
 
-export async function createRoom(player, teamCount, colors) {
+export async function createRoom(player, teamCount) {
   await within(connect());
   for (let i = 0; i < 12; i++) {
     const code = makeCode();
@@ -45,7 +45,7 @@ export async function createRoom(player, teamCount, colors) {
       hostId: player.id,
       state: 'lobby',
       paused: false,
-      settings: { teamCount, rules: 'classic', teamColors: colors.slice(0, teamCount), turnSeconds: 45 },
+      settings: { teamCount, rules: 'classic', turnSeconds: 45 },
       players: { [player.id]: { name: player.name, team: 0, joinedAt: Date.now() } },
       order: [],
       game: null,
@@ -57,7 +57,7 @@ export async function createRoom(player, teamCount, colors) {
 
 export function smallestTeam(players, teamCount) {
   const counts = new Array(teamCount).fill(0);
-  for (const p of Object.values(players)) if (p.team < teamCount) counts[p.team]++;
+  for (const p of Object.values(players)) if (p.team >= 0 && p.team < teamCount) counts[p.team]++;
   return counts.indexOf(Math.min(...counts));
 }
 
@@ -80,7 +80,7 @@ export async function joinRoom(code, player) {
     if (room.state !== 'lobby') throw new Error('That game already started.');
     if (Object.keys(room.players).length >= MAX_PLAYERS) throw new Error(`Room is full (max ${MAX_PLAYERS}).`);
     return {
-      [`players.${player.id}`]: { name: player.name, team: smallestTeam(room.players, room.settings.teamCount), joinedAt: Date.now() },
+      [`players.${player.id}`]: { name: player.name, team: -1, joinedAt: Date.now() },
     };
   });
 }
@@ -117,9 +117,18 @@ function dealPatch(room, order) {
 export function start(code) {
   return transact(code, (room) => {
     if (room.state !== 'lobby') return null;
-    const teams = new Set(Object.values(room.players).map((p) => p.team));
-    if (teams.size < room.settings.teamCount) throw new Error('Every team needs at least one player.');
-    return dealPatch(room, turnOrder(room.players));
+    // Anyone who hasn't picked a color fills the emptiest side.
+    const players = { ...room.players };
+    const moved = {};
+    for (const [id, p] of Object.entries(players)) {
+      if (p.team >= 0) continue;
+      const team = smallestTeam(players, room.settings.teamCount);
+      players[id] = { ...p, team };
+      moved[`players.${id}.team`] = team;
+    }
+    const teams = new Set(Object.values(players).map((p) => p.team));
+    if (teams.size < room.settings.teamCount) throw new Error('Each color needs at least one player.');
+    return { ...moved, ...dealPatch({ ...room, players }, turnOrder(players)) };
   });
 }
 

@@ -48,7 +48,7 @@ export function shareText(p, key, url) {
   const bits = [`Chain Reaction Daily #${dailyNumber(key)}${dailyRules(key) === 'blast' ? ' 💥' : ''}`];
   if (r && typeof r === 'object') {
     bits.push(`${won ? 'Won' : 'Lost'} in ${r.cards} cards`);
-    bits.push(`${'🟪'.repeat(r.lines)}${r.lines && r.opp ? ' vs ' : ''}${'🟦'.repeat(r.opp)}`);
+    bits.push(`${'💙'.repeat(r.lines)}${r.lines && r.opp ? ' vs ' : ''}${'🩷'.repeat(r.opp)}`);
   } else bits.push(won ? 'Won' : 'Played');
   bits.push(`🔥 ${dailyStreak(p, key)} day streak`, url);
   return bits.filter(Boolean).join('\n');

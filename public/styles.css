@@ -142,7 +142,10 @@ input {
 .seat { position: relative; display: block; width: 100%; padding: 9px 18px; text-align: center; font-size: 14px; font-weight: 700; background: rgba(0,0,0,.35); border-radius: 10px; overflow-wrap: anywhere; }
 .seat i { display: block; font-style: normal; font-size: 10px; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
 .seat em { position: absolute; right: 6px; top: 50%; translate: 0 -50%; font-style: normal; color: var(--dim); }
-.btn.join { background: var(--c); border-color: color-mix(in srgb, #fff 45%, var(--c)); color: #fff; font-weight: 800; }
+.btn.join { background: var(--c); border-color: color-mix(in srgb, #fff 45%, var(--c)); color: var(--ink, #fff); font-weight: 800; }
+.team-head small { font: 600 10px/1 system-ui, sans-serif; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
+.colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; justify-items: center; }
+.colors button { width: 52px; height: 52px; border-radius: 50%; border: 3px solid rgba(255,255,255,.55); box-shadow: 0 5px 14px rgba(0,0,0,.4); }
 .pick-title { text-align: center; display: flex; flex-direction: column; gap: 2px; }
 .pick-title b { font: 900 21px var(--display); }
 .pick-title small { color: var(--dim); }

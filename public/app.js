@@ -7,7 +7,7 @@ import { quip, EMOTES } from './drama.js';
 import { act, createGame, options, turnOrder } from './engine.js';
 import { chooseAction, botName, LEVELS } from './bot.js';
 import { BoardView } from './board-view.js';
-import { cardSvg, emblemSvg, medallion, chipSprite, THEMES, CHIPS, TEAM_NAMES, TEAM_DEFAULT_COLORS } from './art.js';
+import { cardSvg, emblemSvg, medallion, chipSprite, THEMES, CHIPS, TEAM_DEFAULT_COLORS, TEAM_SWATCHES, COLOR_NAMES, inkOn } from './art.js';
 import { Sky } from './fx.js';
 import { sfx, setAudio, buzz } from './audio.js';
 import {
@@ -47,7 +47,8 @@ function haptic(p) { if (profile.settings.haptics) buzz(p); }
 
 // ---------------- look and settings ----------------
 function theme() { return THEMES.find((t) => t.id === profile.theme) || THEMES[0]; }
-function teamColors() { return TEAM_DEFAULT_COLORS; }
+function teamColors() { return match?.room?.settings?.teamColors || TEAM_DEFAULT_COLORS; }
+const teamName = (t) => COLOR_NAMES[teamColors()[t]];
 function applyLook() {
   const t = theme();
   const s = document.documentElement.style;
@@ -281,11 +282,13 @@ const SCREENS = {
       <div class="teams">${Array.from({ length: teamCount }, (_, t) => {
         const members = all.filter(([, p]) => p.team === t);
         return `
-        <div class="team ${mine === t ? 'mine' : ''}" style="--c:${colors[t]}">
-          <div class="team-head">${emblemSvg(t, colors[t], 30)}<b>${TEAM_NAMES[t]}</b></div>
+        <div class="team ${mine === t ? 'mine' : ''}" style="--c:${colors[t]};--ink:${inkOn(colors[t])}">
+          ${isHost || mine === t
+            ? `<button class="team-head" data-act="team-color" data-team="${t}">${emblemSvg(t, colors[t], 30)}<b>${teamName(t)}</b><small>Change color</small></button>`
+            : `<div class="team-head">${emblemSvg(t, colors[t], 30)}<b>${teamName(t)}</b></div>`}
           ${members.map(seat).join('') || '<p class="empty">Nobody yet</p>'}
           <span class="grow"></span>
-          ${mine === t ? '<p class="here">Your color</p>' : `<button class="btn ${picking ? 'join' : 'small ghost'}" data-act="join-team" data-team="${t}">${picking ? `Join ${TEAM_NAMES[t]}` : 'Switch here'}</button>`}
+          ${mine === t ? '<p class="here">Your color</p>' : `<button class="btn ${picking ? 'join' : 'small ghost'}" data-act="join-team" data-team="${t}">${picking ? `Join ${teamName(t)}` : 'Switch here'}</button>`}
           ${isHost && all.length < 12 ? `<button class="btn small ghost" data-act="add-bot" data-team="${t}">+ Bot</button>` : ''}
         </div>`;
       }).join('')}</div>
@@ -945,7 +948,7 @@ function finishMatch(room) {
   if (game.draw) { banner('Draw', 'No moves left'); }
   else {
     board.celebrate(game.winnerTeam);
-    banner(won ? 'Victory!' : `${TEAM_NAMES[game.winnerTeam]} wins`, '', teamColors()[game.winnerTeam], 2000);
+    banner(won ? 'Victory!' : `${teamName(game.winnerTeam)} wins`, '', teamColors()[game.winnerTeam], 2000);
     react({ type: 'end', won }, false);
     if (won) { sfx.win(); haptic([60, 40, 60, 40, 140]); sky.confetti([teamColors()[mine.team], '#ffe08a', '#ffffff']); }
     else sfx.lose();
@@ -1002,7 +1005,7 @@ function showResults() {
   const el = $('#results');
   el.innerHTML = `<div class="results-inner">
     <h2 class="${won ? 'win' : ''}">${game.draw ? 'Draw' : won ? 'Victory' : 'Defeat'}</h2>
-    <p>${game.draw ? 'Nobody could move.' : `${esc(winners.join(' & '))} · ${TEAM_NAMES[game.winnerTeam]} team`}</p>
+    <p>${game.draw ? 'Nobody could move.' : `${esc(winners.join(' & '))} · ${teamName(game.winnerTeam)} team`}</p>
     ${rivals}${call}
     ${rewardHtml}
     <table><thead><tr><th></th><td>Lines</td><td>Cards</td><td>Wild</td><td>Cut</td></tr></thead><tbody>${rows}</tbody></table>
@@ -1102,7 +1105,7 @@ function checkMatchPoint(room) {
   for (const t of close) {
     if (pointsCalled.has(t)) continue;
     pointsCalled.add(t);
-    banner('Match point', `${t === me().team ? 'You are' : `${TEAM_NAMES[t]} is`} one chip away`, teamColors()[t], 1400);
+    banner('Match point', `${t === me().team ? 'You are' : `${teamName(t)} is`} one chip away`, teamColors()[t], 1400);
   }
   setTension(close.length > 0);
 }
@@ -1217,13 +1220,24 @@ const ACTIONS = {
     net.update(match.code, { [`players.${id}`]: { name: botName(used), team: Number(el.dataset.team), joinedAt: Date.now(), isBot: true, level: 'medium' } }).catch((e) => toast(e.message));
   },
   'remove-bot': (el) => closeModal() || net.update(match.code, { [`players.${el.dataset.id}`]: net.removeField() }).catch((e) => toast(e.message)),
+  'team-color'(el) {
+    const t = Number(el.dataset.team);
+    const taken = teamColors().slice(0, match.room.settings.teamCount);
+    openModal('color', `<h3>Pick a color</h3><div class="colors">${TEAM_SWATCHES.map((c) =>
+      `<button style="background:${c}" data-act="set-color" data-team="${t}" data-color="${c}" ${taken.includes(c) ? 'disabled' : ''} aria-label="${COLOR_NAMES[c]}"></button>`).join('')}</div>
+      <button class="btn wide ghost" data-act="close">Cancel</button>`);
+  },
+  'set-color'(el) {
+    closeModal();
+    net.setColor(match.code, Number(el.dataset.team), el.dataset.color, TEAM_DEFAULT_COLORS).catch((e) => toast(e.message));
+  },
   seat(el) {
     const id = el.dataset.id;
     const p = match.room.players[id];
     if (!p) return;
     const colors = teamColors();
     openModal('seat', `<h3>Move ${esc(id === playerId ? 'yourself' : p.name)}</h3>
-      ${Array.from({ length: match.room.settings.teamCount }, (_, t) => (p.team === t ? '' : `<button class="btn wide join" style="--c:${colors[t]}" data-act="move" data-id="${id}" data-team="${t}">To ${TEAM_NAMES[t]}</button>`)).join('')}
+      ${Array.from({ length: match.room.settings.teamCount }, (_, t) => (p.team === t ? '' : `<button class="btn wide join" style="--c:${colors[t]};--ink:${inkOn(colors[t])}" data-act="move" data-id="${id}" data-team="${t}">To ${teamName(t)}</button>`)).join('')}
       ${p.isBot ? `<button class="btn wide" data-act="remove-bot" data-id="${id}">Remove bot</button>` : ''}
       <button class="btn wide ghost" data-act="close">Cancel</button>`);
   },

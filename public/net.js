@@ -5,7 +5,7 @@ import { act, createGame, turnOrder } from './engine.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const MAX_PLAYERS = 12;
-export const PROTOCOL = 4; // 4: joiners pick their own color
+export const PROTOCOL = 5; // 5: sides can change color
 
 let fs = null;
 let db = null;
@@ -53,6 +53,16 @@ export async function createRoom(player, teamCount) {
     return code;
   }
   throw new Error('Could not create a room. Try again.');
+}
+
+/** Change a side's color, unless another side already has it. */
+export function setColor(code, team, color, defaults) {
+  return transact(code, (room) => {
+    const colors = [...(room.settings.teamColors || defaults.slice(0, room.settings.teamCount))];
+    if (colors.includes(color)) return null;
+    colors[team] = color;
+    return { 'settings.teamColors': colors };
+  });
 }
 
 export function smallestTeam(players, teamCount) {

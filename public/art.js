@@ -8,8 +8,15 @@ export const SUIT_PATHS = {
   C: 'M50 6C62 6 71 15 71 27C71 32 69 37 66 40C68 39 71 38 74 38C86 38 95 47 95 59C95 71 86 80 74 80C65 80 57 75 54 68C54 81 58 89 67 95H33C42 89 46 81 46 68C43 75 35 80 26 80C14 80 5 71 5 59C5 47 14 38 26 38C29 38 32 39 34 40C31 37 29 32 29 27C29 15 38 6 50 6Z',
 };
 
-export const TEAM_NAMES = ['Blue', 'Pink', 'Green'];
-export const TEAM_DEFAULT_COLORS = ['#2196ff', '#ff2e93', '#2fd08a'];
+export const TEAM_DEFAULT_COLORS = ['#9d4dff', '#ffd21f', '#2fd08a'];
+export const TEAM_SWATCHES = ['#9d4dff', '#ffd21f', '#2196ff', '#ff2e93', '#2fd08a', '#ff4d4d', '#ff8a1c'];
+/** A side is called by its color, so the name always matches what's on screen. */
+export const COLOR_NAMES = {
+  '#9d4dff': 'Purple', '#ffd21f': 'Yellow', '#2196ff': 'Blue', '#ff2e93': 'Pink',
+  '#2fd08a': 'Green', '#ff4d4d': 'Red', '#ff8a1c': 'Orange',
+};
+/** Text color that stays readable on top of a side's color. */
+export const inkOn = (color) => (['#ffd21f', '#2fd08a', '#ff8a1c'].includes(color) ? '#1d1400' : '#fff');
 // Each team also has its own emblem, so teams never depend on color alone.
 export const EMBLEMS = [
   'M50 4C64 27 81 46 81 65C81 83 67 96 50 96C33 96 19 83 19 65C19 46 36 27 50 4Z',

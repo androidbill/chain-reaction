@@ -24,7 +24,7 @@ export class BoardView {
     this.onImpact = onImpact || (() => {});
     this.theme = THEMES[0];
     this.chipStyle = 'classic';
-    this.colors = ['#2196ff', '#ff2e93', '#2fd08a'];
+    this.colors = ['#9d4dff', '#ffd21f', '#2fd08a'];
     this.board = new Array(100).fill(null);
     this.sequences = [];
     this.targets = new Set();

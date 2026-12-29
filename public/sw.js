@@ -17,6 +17,7 @@ const CORE = [
   'profile.js',
   'pwa.js',
   'puzzles.js',
+  'words.js',
   'drama.js',
   'rules.js',
   'version.js',

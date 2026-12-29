@@ -2,6 +2,7 @@
 // rest of the game starts instantly and works offline.
 import { firebaseConfig } from './firebase-config.js';
 import { act, createGame, turnOrder } from './engine.js';
+import { ROOM_WORDS } from './words.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const MAX_PLAYERS = 12;
@@ -28,15 +29,16 @@ const within = (promise, ms = 12000) => Promise.race([
 ]);
 
 function makeCode() {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  return Array.from({ length: 4 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  return ROOM_WORDS[Math.floor(Math.random() * ROOM_WORDS.length)];
 }
 
 export async function createRoom(player, teamCount) {
   await within(connect());
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 20; i++) {
     const code = makeCode();
-    if ((await within(fs.getDoc(ref(code)))).exists()) continue;
+    // Words are reused once a day-old room has expired.
+    const taken = await within(fs.getDoc(ref(code)));
+    if (taken.exists() && taken.data().expiresAt > Date.now()) continue;
     await within(fs.setDoc(ref(code), {
       v: PROTOCOL,
       code,

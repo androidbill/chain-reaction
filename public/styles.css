@@ -128,10 +128,10 @@ input {
 .stars i.on { color: #ffd45c; text-shadow: 0 0 10px rgba(255,212,92,.7); }
 .lock { font-style: normal; }
 
-.code-input { text-align: center; text-transform: uppercase; font: 900 28px var(--display); letter-spacing: .4em; padding-left: calc(14px + .4em); }
+.code-input { text-align: center; text-transform: uppercase; font: 900 28px var(--display); letter-spacing: .3em; padding-left: calc(14px + .3em); }
 .room-code { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; border-radius: 20px; border: 1px dashed var(--trim); background: rgba(0,0,0,.3); }
 .room-code small { color: var(--dim); }
-.room-code b { font: 900 44px var(--display); letter-spacing: .25em; padding-left: .25em; color: var(--accent); }
+.room-code b { font: 900 40px var(--display); letter-spacing: .18em; padding-left: .18em; color: var(--accent); }
 .teams { display: flex; gap: 8px; align-items: stretch; }
 .team { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; padding: 12px 8px; border-radius: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 30%, transparent), color-mix(in srgb, var(--c) 8%, transparent)); border: 2px solid color-mix(in srgb, var(--c) 55%, transparent); }
 .team.mine { border-color: var(--c); box-shadow: 0 0 20px color-mix(in srgb, var(--c) 50%, transparent); }

@@ -164,7 +164,7 @@ const SCREENS = {
         <b>${q.have >= q.goal ? '✓' : `${q.have}/${q.goal}`}</b><em>+${QUEST_XP}</em></div>`).join('')}</div>
       <div class="tiles">
         <button class="tile" data-act="go" data-to="quick"><em>⚡</em><b>Quick Match</b><small>Play the bots</small></button>
-        <button class="tile" data-act="go" data-to="friends"><em>👥</em><b>With Friends</b><small>Online room code</small></button>
+        <button class="tile" data-act="go" data-to="friends"><em>👥</em><b>With Friends</b><small>Play with a room word</small></button>
         <button class="tile ${daily ? '' : 'fresh'}" data-act="go" data-to="daily"><em>📅</em><b>Daily Deal</b><small>${dailyStreak(profile) ? `🔥 ${dailyStreak(profile)} day streak · ` : ''}${daily ? 'played' : 'new today'}</small></button>
         <button class="tile" data-act="go" data-to="puzzles"><em>🧩</em><b>Puzzles</b><small>${Object.keys(profile.puzzles).length}/${PUZZLE_COUNT} solved</small></button>
         <button class="tile" data-act="go" data-to="collection"><em>🎨</em><b>Collection</b><small>Tables and chips</small></button>
@@ -252,7 +252,7 @@ const SCREENS = {
     <div class="page">
       <div class="panel"><h3>Your name</h3><input id="name" maxlength="20" placeholder="Enter your name" value="${esc(playerName)}" autocomplete="nickname"></div>
       <div class="panel"><h3>Join a table</h3>
-        <input id="code" class="code-input" maxlength="4" placeholder="CODE" value="${esc(code.toUpperCase())}" autocapitalize="characters" autocomplete="off">
+        <input id="code" class="code-input" maxlength="5" placeholder="WORD" value="${esc(code.toUpperCase())}" autocapitalize="characters" autocomplete="off">
         <button class="btn gold wide" data-act="join">Join game</button></div>
       <div class="panel"><h3>Host a table</h3>${seg('onlineTeams', setup.onlineTeams, [[2, '2 teams'], [3, '3 teams']])}
         <button class="btn wide" data-act="create">Create game</button></div>
@@ -277,7 +277,7 @@ const SCREENS = {
     return `
     <header class="bar"><button class="icon-btn" data-act="leave" aria-label="Leave">‹</button><h2>Lobby</h2><span class="bar-space"></span></header>
     <div class="page">
-      <button class="room-code" data-act="share"><small>Room code · tap to invite</small><b>${esc(match.code)}</b></button>
+      <button class="room-code" data-act="share"><small>Room word · tap to invite</small><b>${esc(match.code)}</b></button>
       ${picking ? `<div class="pick-title"><b>Which color do you want?</b><small>${esc(host)}’s table</small></div>` : ''}
       <div class="teams">${Array.from({ length: teamCount }, (_, t) => {
         const members = all.filter(([, p]) => p.team === t);
@@ -1034,7 +1034,7 @@ async function share() {
   const base = location.origin + location.pathname;
   const code = match?.kind === 'online' ? match.code : null;
   const url = code ? `${base}?room=${code}` : base;
-  const text = code ? `Join my Chain Reaction game — room code ${code}` : 'Play Chain Reaction with me!';
+  const text = code ? `Join my Chain Reaction game — the room word is ${code}` : 'Play Chain Reaction with me!';
   try {
     if (navigator.share) { await navigator.share({ title: 'Chain Reaction', text, url }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
@@ -1207,7 +1207,7 @@ const ACTIONS = {
   }),
   join: (el) => needName() || busy(el, async () => {
     const code = $('#code').value.trim().toUpperCase();
-    if (code.length < 4) { toast('Enter the 4-letter room code'); return; }
+    if (code.length < 5) { toast('Enter the 5-letter room word'); return; }
     const api = await getNet();
     await api.joinRoom(code, { id: playerId, name: playerName });
     history.replaceState(null, '', location.pathname);

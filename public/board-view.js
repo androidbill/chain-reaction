@@ -490,9 +490,10 @@ export class BoardView {
     const i = this.indexAt(e.clientX, e.clientY);
     this.press = { i, x: e.clientX, y: e.clientY };
     clearTimeout(this.peekTimer);
-    // Press and hold a covered space to see the card underneath.
-    if (i >= 0 && this.board[i] != null) {
-      this.peekTimer = setTimeout(() => { this.peek = i; this.press = null; }, 260);
+    // Press and hold a covered space to see the card underneath. Never on a space
+    // you can play, so a slow or firm tap still counts as a move.
+    if (i >= 0 && this.board[i] != null && !this.targets.has(i)) {
+      this.peekTimer = setTimeout(() => { this.peek = i; this.press = null; }, 450);
     }
   }
   _move(e) {

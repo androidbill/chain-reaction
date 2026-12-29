@@ -11,7 +11,7 @@
   --dim: #a7a9c4;
   --glass: rgba(255, 255, 255, .055);
   --line: rgba(255, 255, 255, .11);
-  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-t: calc(env(safe-area-inset-top, 0px) + 13px); /* room for the version label */
   --safe-b: env(safe-area-inset-bottom, 0px);
   --display: Cinzel, 'Times New Roman', serif;
 }
@@ -111,6 +111,7 @@ input {
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .home-links { display: flex; justify-content: center; gap: 4px; }
 .home-links button { padding: 9px 14px; color: var(--dim); font-size: 14px; font-weight: 600; }
+#version { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 2px); left: 0; right: 0; z-index: 99; text-align: center; font-size: 10px; line-height: 11px; color: var(--dim); opacity: .75; pointer-events: none; }
 .version { text-align: center; color: var(--dim); opacity: .6; font-size: 11px; }
 .medallion { flex: none; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); }
 

@@ -176,7 +176,7 @@ const SCREENS = {
         ${canOfferInstall() ? '<button data-act="install">Install app</button>' : ''}
         <button data-act="refresh">Refresh</button>
       </div>
-      <p class="version">v${APP_VERSION} · Created by Bill Parsons</p>
+      <p class="version">Created by Bill Parsons</p>
     </div>`;
   },
 
@@ -1322,6 +1322,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------------- boot ----------------
+$('#version').textContent = `v${APP_VERSION}`;
 $('#emotes').innerHTML = EMOTES.map((e, i) => `<button data-act="emote" data-i="${i}" aria-label="React">${e}</button>`).join('');
 applyLook();
 localStorage.removeItem('cr_solo'); // saves from the previous version can't be resumed

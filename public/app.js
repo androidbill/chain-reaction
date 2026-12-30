@@ -283,7 +283,7 @@ const SCREENS = {
         const members = all.filter(([, p]) => p.team === t);
         return `
         <div class="team ${mine === t ? 'mine' : ''}" style="--c:${colors[t]};--ink:${inkOn(colors[t])}">
-          ${isHost || mine === t
+          ${mine === t
             ? `<button class="team-head" data-act="team-color" data-team="${t}">${emblemSvg(t, colors[t], 30)}<b>${teamName(t)}</b><small>Change color</small></button>`
             : `<div class="team-head">${emblemSvg(t, colors[t], 30)}<b>${teamName(t)}</b></div>`}
           ${members.map(seat).join('') || '<p class="empty">Nobody yet</p>'}
@@ -802,8 +802,7 @@ function renderHud() {
     const members = room.order.filter((id) => room.players[id]?.team === t);
     if (!members.length) return '';
     const active = room.state === 'playing' && room.players[room.game.currentPlayerId]?.team === t;
-    // Tap your own box to change color; the host, or a solo player, can change any.
-    const canColor = match.kind === 'local' || room.hostId === playerId || me()?.team === t;
+    const canColor = me()?.team === t; // tap your own box to change your color
     return `<div class="side ${active ? 'active' : ''}" style="--c:${colors[t]}" ${canColor ? `data-act="team-color" data-team="${t}" role="button" aria-label="Change ${teamName(t)} color"` : ''}>
       <div class="side-head">${emblemSvg(t, colors[t], 20)}<span class="pips">${Array.from({ length: need }, (_, i) => `<i class="${i < counts[t] ? 'on' : ''}"></i>`).join('')}</span></div>
       <div class="side-names">${members.map((id) => `<span data-player="${esc(id)}" class="${id === room.game.currentPlayerId ? 'turn' : ''}">${esc(id === playerId ? 'You' : room.players[id].name)}</span>`).join('')}</div>
@@ -1224,14 +1223,21 @@ const ACTIONS = {
   'remove-bot': (el) => closeModal() || net.update(match.code, { [`players.${el.dataset.id}`]: net.removeField() }).catch((e) => toast(e.message)),
   'team-color'(el) {
     const t = Number(el.dataset.team);
-    const taken = teamColors().slice(0, match.room.settings.teamCount);
-    openModal('color', `<h3>Pick a color</h3><div class="colors">${TEAM_SWATCHES.map((c) =>
-      `<button style="background:${c}" data-act="set-color" data-team="${t}" data-color="${c}" ${taken.includes(c) ? 'disabled' : ''} aria-label="${COLOR_NAMES[c]}"></button>`).join('')}</div>
+    if (me()?.team !== t) return; // each team picks only its own color
+    const used = teamColors().slice(0, match.room.settings.teamCount);
+    openModal('color', `<h3>Your team’s color</h3><div class="colors">${TEAM_SWATCHES.map((c) => {
+      const owner = used.indexOf(c);
+      const note = owner === t ? 'Yours' : owner >= 0 ? 'Taken' : '';
+      return `<button class="${note ? note.toLowerCase() : ''}" data-act="set-color" data-team="${t}" data-color="${c}"><i style="background:${c}"></i><b>${COLOR_NAMES[c]}</b><small>${note}</small></button>`;
+    }).join('')}</div>
       <button class="btn wide ghost" data-act="close">Cancel</button>`);
   },
   'set-color'(el) {
-    closeModal();
     const team = Number(el.dataset.team);
+    const owner = teamColors().slice(0, match.room.settings.teamCount).indexOf(el.dataset.color);
+    if (owner >= 0 && owner !== team) { toast(`${COLOR_NAMES[el.dataset.color]} is the other team’s color`); return; }
+    closeModal();
+    if (owner === team) return;
     if (match.kind === 'online') {
       net.setColor(match.code, team, el.dataset.color, TEAM_DEFAULT_COLORS).catch((e) => toast(e.message));
       return;

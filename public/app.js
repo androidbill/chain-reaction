@@ -292,7 +292,7 @@ const SCREENS = {
           ${isHost && all.length < 12 ? `<button class="btn small ghost" data-act="add-bot" data-team="${t}">+ Bot</button>` : ''}
         </div>`;
       }).join('')}</div>
-      ${unpicked.length && !(picking && unpicked.length === 1) ? `<div class="panel"><h3>Choosing a color</h3><div class="waiting">${unpicked.map(seat).join('')}</div></div>` : ''}
+      ${unpicked.length && !(picking && unpicked.length === 1) ? `<div class="panel"><h3>Choosing a color</h3><div class="choosing">${unpicked.map(seat).join('')}</div></div>` : ''}
       <div class="panel"><h3>Rules</h3>${isHost
         ? seg('netRules', room.settings.rules || 'classic', [['classic', 'Classic'], ['blast', '💥 Blast']])
         : `<small>${room.settings.rules === 'blast' ? '💥 Blast' : 'Classic'}</small>`}</div>

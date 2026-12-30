@@ -150,7 +150,7 @@ input {
 .pick-title { text-align: center; display: flex; flex-direction: column; gap: 2px; }
 .pick-title b { font: 900 21px var(--display); }
 .pick-title small { color: var(--dim); }
-.waiting { display: flex; flex-direction: column; gap: 6px; }
+.choosing { display: flex; flex-direction: column; gap: 6px; }
 .colors button:disabled { opacity: .2; }
 
 .swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

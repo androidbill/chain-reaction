@@ -175,6 +175,7 @@ input {
 .game-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px 2px; }
 #hud { flex: 1; min-width: 0; display: flex; gap: 6px; }
 .side { flex: 1; min-width: 0; padding: 5px 9px; border-radius: 13px; background: var(--glass); border: 1px solid var(--line); transition: box-shadow .25s, border-color .25s, background .25s; }
+.side[data-act] { cursor: pointer; }
 .side.active { border-color: var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); box-shadow: 0 0 18px color-mix(in srgb, var(--c) 55%, transparent); }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .pips { display: flex; gap: 4px; }

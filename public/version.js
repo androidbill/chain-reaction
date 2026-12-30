@@ -1,2 +1,2 @@
 // Single source of truth for the app version — bump on EVERY change (YYYY.MM.DD.NN).
-export const APP_VERSION = '2026.12.29.08';
+export const APP_VERSION = '2026.12.29.09';

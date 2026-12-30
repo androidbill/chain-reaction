@@ -802,7 +802,9 @@ function renderHud() {
     const members = room.order.filter((id) => room.players[id]?.team === t);
     if (!members.length) return '';
     const active = room.state === 'playing' && room.players[room.game.currentPlayerId]?.team === t;
-    return `<div class="side ${active ? 'active' : ''}" style="--c:${colors[t]}">
+    // Tap your own box to change color; the host, or a solo player, can change any.
+    const canColor = match.kind === 'local' || room.hostId === playerId || me()?.team === t;
+    return `<div class="side ${active ? 'active' : ''}" style="--c:${colors[t]}" ${canColor ? `data-act="team-color" data-team="${t}" role="button" aria-label="Change ${teamName(t)} color"` : ''}>
       <div class="side-head">${emblemSvg(t, colors[t], 20)}<span class="pips">${Array.from({ length: need }, (_, i) => `<i class="${i < counts[t] ? 'on' : ''}"></i>`).join('')}</span></div>
       <div class="side-names">${members.map((id) => `<span data-player="${esc(id)}" class="${id === room.game.currentPlayerId ? 'turn' : ''}">${esc(id === playerId ? 'You' : room.players[id].name)}</span>`).join('')}</div>
     </div>`;
@@ -1229,7 +1231,18 @@ const ACTIONS = {
   },
   'set-color'(el) {
     closeModal();
-    net.setColor(match.code, Number(el.dataset.team), el.dataset.color, TEAM_DEFAULT_COLORS).catch((e) => toast(e.message));
+    const team = Number(el.dataset.team);
+    if (match.kind === 'online') {
+      net.setColor(match.code, team, el.dataset.color, TEAM_DEFAULT_COLORS).catch((e) => toast(e.message));
+      return;
+    }
+    const colors = [...teamColors()];
+    colors[team] = el.dataset.color;
+    match.room.settings.teamColors = colors;
+    writeSave();
+    applyLook();
+    renderHud();
+    renderHand();
   },
   seat(el) {
     const id = el.dataset.id;
